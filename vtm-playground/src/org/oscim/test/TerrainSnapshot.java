@@ -42,6 +42,11 @@ import org.oscim.layers.marker.ItemizedLayer;
 import org.oscim.layers.marker.MarkerInterface;
 import org.oscim.layers.marker.MarkerItem;
 import org.oscim.layers.marker.MarkerSymbol;
+import org.oscim.layers.vector.VectorLayer;
+import org.oscim.layers.vector.geometries.CircleDrawable;
+import org.oscim.layers.vector.geometries.LineDrawable;
+import org.oscim.layers.vector.geometries.PolygonDrawable;
+import org.oscim.layers.vector.geometries.Style;
 import org.oscim.map.Ground;
 import org.oscim.map.ViewController;
 import org.oscim.map.Viewport;
@@ -71,6 +76,9 @@ import static org.oscim.backend.GLAdapter.gl;
  * <p>
  * Arguments: output folder, HGT folder, map file. The positions are made for Andorra (N42E001.hgt).
  * With "-" instead of the output folder it stays open and can be used with mouse and keyboard.
+ * <p>
+ * With -Dvector it also shows lines and shapes of a VectorLayer, and with -Dsegments=&lt;number&gt; a long
+ * line of as many drawables.
  * <p>
  * With -Dworld=&lt;MBTiles file with zoom 1 to 8&gt; it shows raster tiles and becomes a globe.
  */
@@ -151,6 +159,8 @@ public class TerrainSnapshot extends GdxMapApp {
 
     private final File mOut, mHgt, mMapFile;
     private TerrainLayer mTerrain;
+    private VectorLayer mVector;
+    private Style mStyle;
 
     private int mShot = -1;
     private long mShotStart, mStableSince;
@@ -197,7 +207,10 @@ public class TerrainSnapshot extends GdxMapApp {
                 new GeoPoint(42.5720, 1.4840), new GeoPoint(42.5765, 1.4760), new GeoPoint(42.5790, 1.4690),
                 new GeoPoint(42.5830, 1.4640), new GeoPoint(42.5850, 1.4560), new GeoPoint(42.5890, 1.4510),
                 new GeoPoint(SUMMIT_LAT, SUMMIT_LON)));
-        mMap.layers().add(track);
+        if (Boolean.getBoolean("vector"))
+            mMap.layers().add(createVectorLayer(track.getPoints()));
+        else
+            mMap.layers().add(track);
 
         if (LABELS && base != null)
             mMap.layers().add(new LabelLayer(mMap, base));
@@ -261,6 +274,41 @@ public class TerrainSnapshot extends GdxMapApp {
         next();
     }
 
+    private VectorLayer createVectorLayer(List<GeoPoint> track) {
+        VectorLayer layer = new VectorLayer(mMap);
+        Style line = Style.builder().fixed(true).strokeColor(Color.RED).strokeWidth(6).build();
+        for (int i = 1; i < track.size(); i++)
+            layer.add(new LineDrawable(Arrays.asList(track.get(i - 1), track.get(i)), line));
+        layer.add(new LineDrawable(Arrays.asList(new GeoPoint(42.565, 1.440), new GeoPoint(42.600, 1.475),
+                new GeoPoint(42.565, 1.500)), Style.builder().fixed(true).strokeColor(Color.MAGENTA).strokeWidth(6)
+                .stipple(24).stippleColor(Color.WHITE).stippleWidth(1).build()));
+        Style area = Style.builder().fixed(true).strokeColor(Color.BLUE).strokeWidth(3).fillColor(Color.BLUE)
+                .fillAlpha(0.4f).build();
+        layer.add(new PolygonDrawable(Arrays.asList(new GeoPoint(42.584, 1.470), new GeoPoint(42.584, 1.485),
+                new GeoPoint(42.575, 1.485), new GeoPoint(42.575, 1.470)), area));
+        layer.add(new CircleDrawable(new GeoPoint(SUMMIT_LAT, SUMMIT_LON), 0.5, area));
+
+        /* across the world, and at both sides of the date line */
+        layer.add(new LineDrawable(Arrays.asList(new GeoPoint(51.5, -0.1), new GeoPoint(28.6, 77.2)), line));
+        layer.add(new LineDrawable(Arrays.asList(new GeoPoint(-17.0, 170.0), new GeoPoint(-17.0, 180.0)), line));
+        layer.add(new LineDrawable(Arrays.asList(new GeoPoint(-17.0, -180.0), new GeoPoint(-17.0, -170.0)), line));
+        layer.add(new PolygonDrawable(Arrays.asList(new GeoPoint(30.0, 0.0), new GeoPoint(30.0, 25.0),
+                new GeoPoint(10.0, 25.0), new GeoPoint(10.0, 0.0)), area));
+
+        int n = Integer.getInteger("segments", 0);
+        GeoPoint last = null;
+        for (int i = 0; i <= n && n > 0; i++) {
+            double a = i * 2 * Math.PI / 5000, radius = 0.02 + 0.015 * i / n + 0.0005 * Math.sin(20 * a);
+            GeoPoint p = new GeoPoint(42.56 + radius * Math.sin(a), 1.50 + 1.3 * radius * Math.cos(a));
+            if (last != null)
+                layer.add(new LineDrawable(Arrays.asList(last, p), line));
+            last = p;
+        }
+        mVector = layer;
+        mStyle = line;
+        return layer;
+    }
+
     private boolean interactive() {
         return "-".equals(mOut.getPath());
     }
@@ -307,10 +355,18 @@ public class TerrainSnapshot extends GdxMapApp {
                         n, sum / n, mTimes.get(n / 2), mTimes.get(n * 95 / 100), mTimes.get(n * 99 / 100), mTimes.get(n - 1));
                 if (mTerrain != null)
                     System.out.println("SHOT   textures " + ((TerrainRenderer) mTerrain.tileRenderer()).getTextureCount()
-                            + " of " + TerrainRenderer.TEXTURE_SIZE);
+                            + " of " + TerrainRenderer.TEXTURE_SIZE + ", drawn "
+                            + ((TerrainRenderer) mTerrain.tileRenderer()).getDrawnTextures() + " times");
                 Gdx.app.exit();
             }
             return;
+        }
+        if (Boolean.getBoolean("append") && mVector != null && mTimes.size() % 30 == 0) {
+            /* like a recording */
+            double d = mTimes.size() / 30 * 0.0002;
+            mVector.add(new LineDrawable(Arrays.asList(new GeoPoint(42.56, 1.50 + d), new GeoPoint(42.56, 1.5002 + d)),
+                    mStyle));
+            mVector.update();
         }
         double a = 2 * Math.PI * t;
         MapPosition pos = new MapPosition(42.56 + 0.03 * Math.sin(a), 1.50 + 0.04 * Math.cos(a),
