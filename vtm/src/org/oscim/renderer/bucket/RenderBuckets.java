@@ -48,7 +48,7 @@ public class RenderBuckets extends TileData {
             2, // MESH_VERTEX
             4, // EXTRUSION_VERTEX
             2, // HAIRLINE_VERTEX
-            6, // SYMBOL
+            8, // SYMBOL
             6, // BITMAP
             2, // CIRCLE
     };

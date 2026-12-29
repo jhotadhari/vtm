@@ -37,6 +37,7 @@ public class TextItem extends Inlist<TextItem> {
             // drop references
             ti.label = null;
             ti.text = null;
+            ti.elevation = Float.NaN;
             //ti.n1 = null;
             //ti.n2 = null;
             return true;
@@ -85,6 +86,11 @@ public class TextItem extends Inlist<TextItem> {
 
     // left and right corner of segment
     public float x1, y1, x2, y2;
+
+    /**
+     * Elevation of the ground below in meters, NaN on a flat map.
+     */
+    public float elevation = Float.NaN;
 
     // segment length
     public short length;

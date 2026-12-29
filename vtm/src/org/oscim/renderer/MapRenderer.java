@@ -160,6 +160,10 @@ public class MapRenderer {
                 terrain.render(mViewport, layers, mClearColor);
             else
                 terrain = null;
+        } else if (mViewport.getGround() != null) {
+            /* the terrain layer was removed or disabled */
+            mViewport.setGround(null);
+            mMap.viewport().setGround(null);
         }
 
         for (int i = 0, n = layers.length; i < n; i++) {

@@ -25,6 +25,7 @@ import org.oscim.layers.tile.MapTile;
 import org.oscim.layers.tile.TileRenderer;
 import org.oscim.layers.tile.TileSet;
 import org.oscim.layers.tile.ZoomLimiter;
+import org.oscim.map.Ground;
 import org.oscim.map.Map;
 import org.oscim.map.Viewport;
 import org.oscim.renderer.bucket.SymbolBucket;
@@ -77,6 +78,22 @@ public class LabelPlacement {
 
     /* Zoom level of current tiles (initial value doesn't matter) */
     private Integer mZoom = Viewport.MIN_ZOOM_LEVEL;
+
+    /**
+     * The view that labels are placed for when there is ground.
+     */
+    private final Viewport mView = new GroundView();
+    private Ground mGround;
+
+    /**
+     * Set by {@link #findGround}: elevation, and the offset from the position on the map to the
+     * position where it appears on a flat map.
+     */
+    private float mElevation, mOffsetX, mOffsetY;
+    private final float[] mPlane = new float[2];
+
+    private static class GroundView extends Viewport {
+    }
 
     public LabelPlacement(Map map, TileRenderer tileRenderer, ZoomLimiter zoomLimiter) {
         mMap = map;
@@ -139,6 +156,31 @@ public class LabelPlacement {
         return 0;
     }
 
+    /**
+     * Find out where something on the ground appears.
+     *
+     * @param x pixels relative to the center of the map
+     * @param y pixels relative to the center of the map
+     * @return false if it is behind higher ground, or if the ground is not loaded
+     */
+    private boolean findGround(MapPosition pos, float x, float y) {
+        mElevation = Float.NaN;
+        mOffsetX = mOffsetY = 0;
+        if (mGround == null)
+            return true;
+
+        double size = pos.scale * Tile.SIZE;
+        double mapX = pos.x + x / size, mapY = pos.y + y / size;
+        mElevation = mGround.getElevation(mapX, mapY);
+        if (Float.isNaN(mElevation) || mView.isHidden(mapX, mapY))
+            return false;
+
+        mView.toPlane(mapX, mapY, mPlane);
+        mOffsetX = mPlane[0] - x;
+        mOffsetY = mPlane[1] - y;
+        return true;
+    }
+
     private boolean isVisible(float x, float y) {
         // rough filter
         float dist = x * x + y * y;
@@ -194,7 +236,7 @@ public class LabelPlacement {
         l.y2 = l.y + h;
     }
 
-    private Label addWayLabels(MapTile t, Label l, float dx, float dy,
+    private Label addWayLabels(MapPosition pos, MapTile t, Label l, float dx, float dy,
                                double scale) {
 
         LabelTileData ld = getLabels(t);
@@ -218,17 +260,20 @@ public class LabelPlacement {
             l.y = (float) ((dy + ti.y) * scale);
             placeLabelFrom(l, ti);
 
-            if (!wayIsVisible(l))
+            if (!wayIsVisible(l) || !findGround(pos, l.x, l.y))
                 continue;
+
+            l.elevation = mElevation;
+            moveSegment(l);
 
             byte overlaps = -1;
 
             if (l.bbox == null)
-                l.bbox = new OBB2D(l.x, l.y, l.x1, l.y1,
+                l.bbox = new OBB2D(l.x + mOffsetX, l.y + mOffsetY, l.x1, l.y1,
                         l.width + MIN_WAY_DIST,
                         l.text.fontHeight + MIN_WAY_DIST);
             else
-                l.bbox.set(l.x, l.y, l.x1, l.y1,
+                l.bbox.set(l.x + mOffsetX, l.y + mOffsetY, l.x1, l.y1,
                         l.width + MIN_WAY_DIST,
                         l.text.fontHeight + MIN_WAY_DIST);
 
@@ -251,7 +296,17 @@ public class LabelPlacement {
         return l;
     }
 
-    private Label addNodeLabels(MapTile t, Label l, float dx, float dy,
+    /**
+     * Check for overlaps where the label appears.
+     */
+    private void moveSegment(Label l) {
+        l.x1 += mOffsetX;
+        l.y1 += mOffsetY;
+        l.x2 += mOffsetX;
+        l.y2 += mOffsetY;
+    }
+
+    private Label addNodeLabels(MapPosition pos, MapTile t, Label l, float dx, float dy,
                                 double scale, float cos, float sin) {
 
         LabelTileData ld = getLabels(t);
@@ -270,13 +325,15 @@ public class LabelPlacement {
             l.clone(ti);
             l.x = (float) ((dx + ti.x) * scale);
             l.y = (float) ((dy + ti.y) * scale);
-            if (!isVisible(l.x, l.y))
+            if (!isVisible(l.x, l.y) || !findGround(pos, l.x, l.y))
                 continue;
+
+            l.elevation = mElevation;
 
             if (l.bbox == null)
                 l.bbox = new OBB2D();
 
-            l.bbox.setNormalized(l.x, l.y, cos, -sin,
+            l.bbox.setNormalized(l.x + mOffsetX, l.y + mOffsetY, cos, -sin,
                     l.width + MIN_CAPTION_DIST,
                     l.text.fontHeight + MIN_CAPTION_DIST,
                     l.text.dy);
@@ -323,7 +380,16 @@ public class LabelPlacement {
         }
 
         MapPosition pos = work.pos;
-        boolean changedPos = mMap.viewport().getMapPosition(pos);
+        boolean changedPos;
+        Ground ground = mMap.viewport().getGround();
+        if (ground == null) {
+            changedPos = mMap.viewport().getMapPosition(pos) || mGround != null;
+        } else {
+            mMap.viewport().getSyncViewport(mView);
+            ground = mView.getGround();
+            changedPos = mView.getMapPosition(pos) || ground != mGround;
+        }
+        mGround = ground;
 
         /* do not loop! */
         if (!changedTiles && !changedPos)
@@ -424,12 +490,15 @@ public class LabelPlacement {
             l.y = (float) ((dy + l.item.y) * sscale);
             placeLabelFrom(l, l.item);
 
-            if (!wayIsVisible(l)) {
+            if (!wayIsVisible(l) || !findGround(pos, l.x, l.y)) {
                 l = mPool.releaseAndGetNext(l);
                 continue;
             }
 
-            l.bbox.set(l.x, l.y, l.x1, l.y1,
+            l.elevation = mElevation;
+            moveSegment(l);
+
+            l.bbox.set(l.x + mOffsetX, l.y + mOffsetY, l.x1, l.y1,
                     l.width + MIN_WAY_DIST,
                     l.text.fontHeight + MIN_WAY_DIST);
 
@@ -459,7 +528,7 @@ public class LabelPlacement {
             float dy = (float) (t.tileY * Tile.SIZE - tileY);
             dx = flipLongitude(dx, maxx);
 
-            l = addWayLabels(t, l, dx, dy, scale);
+            l = addWayLabels(pos, t, l, dx, dy, scale);
         }
 
         /* add caption */
@@ -472,7 +541,7 @@ public class LabelPlacement {
             float dy = (float) (t.tileY * Tile.SIZE - tileY);
             dx = flipLongitude(dx, maxx);
 
-            l = addNodeLabels(t, l, dx, dy, scale, cos, sin);
+            l = addNodeLabels(pos, t, l, dx, dy, scale, cos, sin);
         }
 
         for (Label ti = mLabels; ti != null; ti = (Label) ti.next) {
@@ -487,6 +556,7 @@ public class LabelPlacement {
                     s.x = ti.x;
                     s.y = ti.y;
                     s.billboard = true;
+                    s.elevation = ti.elevation;
                     sl.addSymbol(s);
                 }
                 continue;
@@ -525,7 +595,7 @@ public class LabelPlacement {
                 int x = (int) ((dx + ti.x) * scale);
                 int y = (int) ((dy + ti.y) * scale);
 
-                if (!isVisible(x, y))
+                if (!isVisible(x, y) || !findGround(pos, x, y))
                     continue;
 
                 SymbolItem s = SymbolItem.pool.get();
@@ -537,6 +607,7 @@ public class LabelPlacement {
                 s.y = y;
                 s.billboard = ti.billboard;
                 s.rotation = ti.rotation;
+                s.elevation = mElevation;
                 sl.addSymbol(s);
             }
         }

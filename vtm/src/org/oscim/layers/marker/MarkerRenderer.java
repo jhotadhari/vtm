@@ -24,6 +24,7 @@ import org.oscim.core.MercatorProjection;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.renderer.BucketRenderer;
+import org.oscim.map.Ground;
 import org.oscim.renderer.GLViewport;
 import org.oscim.renderer.bucket.SymbolBucket;
 import org.oscim.renderer.bucket.SymbolItem;
@@ -49,6 +50,8 @@ public class MarkerRenderer extends BucketRenderer {
 
     protected InternalItem[] mItems;
 
+    private Ground mGround;
+
     public MarkerRenderer(MarkerLayer markerLayer, MarkerSymbol defaultSymbol) {
         mSymbolLayer = new SymbolBucket();
         mMarkerLayer = markerLayer;
@@ -57,8 +60,11 @@ public class MarkerRenderer extends BucketRenderer {
 
     @Override
     public synchronized void update(GLViewport v) {
-        if (!v.changed() && !mUpdate)
+        Ground ground = v.getGround();
+        if (!v.changed() && !mUpdate && ground == mGround)
             return;
+
+        mGround = ground;
 
         mUpdate = false;
 
@@ -98,7 +104,10 @@ public class MarkerRenderer extends BucketRenderer {
             else if (it.x < -flip)
                 it.x += (flip << 1);
 
-            if (!GeometryUtils.pointInPoly(it.x, it.y, mBox, 8, 0)) {
+            it.elevation = ground == null ? Float.NaN : ground.getElevation(it.px, it.py);
+            boolean hidden = ground != null && (Float.isNaN(it.elevation) || v.isHidden(it.px, it.py));
+
+            if (hidden || !GeometryUtils.pointInPoly(it.x, it.y, mBox, 8, 0)) {
                 if (it.visible) {
                     it.changes = true;
                     //changesInvisible++;
@@ -153,6 +162,7 @@ public class MarkerRenderer extends BucketRenderer {
                 s.set(it.x, it.y, marker.getTextureRegion(), marker.rotation, marker.isBillboard());
             }
             s.offset = marker.getHotspot();
+            s.elevation = it.elevation;
             mSymbolLayer.pushSymbol(s);
         }
 

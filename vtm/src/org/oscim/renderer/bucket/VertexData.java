@@ -211,6 +211,11 @@ public class VertexData extends Inlist.List<Chunk> {
         used += 6;
     }
 
+    public void add(short a, short b, short c, short d, short e, short f, short g, short h) {
+        add(a, b, c, d);
+        add(e, f, g, h);
+    }
+
     public boolean empty() {
         return cur == null;
     }

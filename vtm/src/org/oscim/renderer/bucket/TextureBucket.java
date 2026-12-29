@@ -18,6 +18,7 @@
 package org.oscim.renderer.bucket;
 
 import org.oscim.backend.GL;
+import org.oscim.map.Ground;
 import org.oscim.renderer.GLShader;
 import org.oscim.renderer.GLState;
 import org.oscim.renderer.GLViewport;
@@ -34,7 +35,22 @@ public class TextureBucket extends RenderBucket {
 
     public static final int INDICES_PER_SPRITE = 6;
     static final int VERTICES_PER_SPRITE = 4;
-    static final int SHORTS_PER_VERTICE = 6;
+    static final int SHORTS_PER_VERTICE = 8;
+
+    /**
+     * Vertex value for items at the height of the center of the map.
+     */
+    static final short NO_ELEVATION = Short.MIN_VALUE;
+
+    /**
+     * @param elevation in meters, or NaN
+     * @return vertex value, in half meters
+     */
+    static short elevation(float elevation) {
+        if (Float.isNaN(elevation))
+            return NO_ELEVATION;
+        return (short) Math.max(NO_ELEVATION + 1, Math.min(Short.MAX_VALUE, Math.round(elevation * 2)));
+    }
 
     public static final int TEXTURE_HEIGHT = 256;
     public static final int TEXTURE_WIDTH = 1024;
@@ -80,7 +96,7 @@ public class TextureBucket extends RenderBucket {
     }
 
     static class Shader extends GLShader {
-        int uMV, uProj, uScale, uCoordScale, uTexSize, aPos, aTexCoord;
+        int uMV, uProj, uScale, uCoordScale, uTexSize, uGround, aPos, aTexCoord;
 
         Shader() {
             if (!create("texture_layer"))
@@ -91,6 +107,7 @@ public class TextureBucket extends RenderBucket {
             uScale = getUniform("u_scale");
             uCoordScale = getUniform("u_coord_scale");
             uTexSize = getUniform("u_div");
+            uGround = getUniform("u_ground");
             aPos = getAttrib("a_pos");
             aTexCoord = getAttrib("a_tex_coord");
         }
@@ -127,6 +144,12 @@ public class TextureBucket extends RenderBucket {
             gl.uniform1f(shader.uScale, tb.fixed ? 1 / scale : 1);
             gl.uniform1f(shader.uCoordScale, COORD_SCALE);
 
+            Ground ground = v.getGround();
+            if (ground == null)
+                gl.uniform2f(shader.uGround, 0, 0);
+            else
+                gl.uniform2f(shader.uGround, v.getPixelPerMeter(), ground.base);
+
             v.proj.setAsUniform(shader.uProj);
             v.mvp.setAsUniform(shader.uMV);
 
@@ -140,9 +163,8 @@ public class TextureBucket extends RenderBucket {
 
                 /* draw up to maxVertices in each iteration */
                 for (int i = 0; i < t.indices; i += MAX_INDICES) {
-                    /* to.offset * (24(shorts) * 2(short-bytes)
-                     * / 6(indices) == 8) */
-                    int off = (t.offset + i) * RenderBuckets.SHORT_BYTES * 4 + tb.vertexOffset;
+                    int off = (t.offset + i) / INDICES_PER_SPRITE * VERTICES_PER_SPRITE
+                            * SHORTS_PER_VERTICE * RenderBuckets.SHORT_BYTES + tb.vertexOffset;
 
                     int numIndices = t.indices - i;
                     if (numIndices > MAX_INDICES)
@@ -162,10 +184,10 @@ public class TextureBucket extends RenderBucket {
 
     public void render(int offset, int numIndices) {
         gl.vertexAttribPointer(shader.aPos, 4, GL.SHORT,
-                false, RenderBuckets.SHORT_BYTES * 6, offset);
+                false, RenderBuckets.SHORT_BYTES * SHORTS_PER_VERTICE, offset);
 
-        gl.vertexAttribPointer(shader.aTexCoord, 2, GL.SHORT,
-                false, RenderBuckets.SHORT_BYTES * 6, offset + RenderBuckets.SHORT_BYTES * 4);
+        gl.vertexAttribPointer(shader.aTexCoord, 3, GL.SHORT,
+                false, RenderBuckets.SHORT_BYTES * SHORTS_PER_VERTICE, offset + RenderBuckets.SHORT_BYTES * 4);
 
         gl.drawElements(GL.TRIANGLES, numIndices,
                 GL.UNSIGNED_SHORT, 0);

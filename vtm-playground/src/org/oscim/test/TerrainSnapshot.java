@@ -14,14 +14,19 @@ package org.oscim.test;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import com.badlogic.gdx.graphics.glutils.GLVersion;
 import org.mapsforge.map.awt.graphics.AwtGraphicFactory;
 import org.mapsforge.map.elevation.ElevationAPI;
 import org.mapsforge.map.layer.hills.AdaptiveClasyHillShading;
 import org.mapsforge.map.layer.hills.DemFolderFS;
 import org.oscim.backend.GL;
+import org.oscim.backend.CanvasAdapter;
+import org.oscim.backend.canvas.Bitmap;
+import org.oscim.backend.canvas.Canvas;
 import org.oscim.backend.canvas.Color;
 import org.oscim.core.GeoPoint;
 import org.oscim.core.MapPosition;
+import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.gdx.GdxMapApp;
 import org.oscim.layers.PathLayer;
@@ -31,6 +36,11 @@ import org.oscim.layers.tile.terrain.TerrainLayer;
 import org.oscim.layers.tile.terrain.TerrainRenderer;
 import org.oscim.layers.tile.vector.VectorTileLayer;
 import org.oscim.layers.tile.vector.labeling.LabelLayer;
+import org.oscim.layers.marker.ItemizedLayer;
+import org.oscim.layers.marker.MarkerInterface;
+import org.oscim.layers.marker.MarkerItem;
+import org.oscim.layers.marker.MarkerSymbol;
+import org.oscim.map.Ground;
 import org.oscim.map.Viewport;
 import org.oscim.theme.internal.VtmThemes;
 import org.oscim.tiling.source.hills.HillshadingTileSource;
@@ -92,7 +102,7 @@ public class TerrainSnapshot extends GdxMapApp {
     };
 
     private static final boolean TERRAIN = !Boolean.getBoolean("flat");
-    private static final boolean LABELS = Boolean.getBoolean("labels");
+    private static final boolean LABELS = !Boolean.getBoolean("nolabels");
     private static final boolean DEBUG_HEIGHT = Boolean.getBoolean("heights");
 
     private static final boolean FLIGHT = Boolean.getBoolean("flight");
@@ -118,6 +128,13 @@ public class TerrainSnapshot extends GdxMapApp {
     }
 
     @Override
+    protected void initGLAdapter(GLVersion version) {
+        /* the size on a phone depends on the density of its display */
+        Tile.SIZE = Integer.getInteger("tile", Tile.SIZE);
+        super.initGLAdapter(version);
+    }
+
+    @Override
     public void createLayers() {
         MapFileTileSource source = new MapFileTileSource();
         source.setMapFile(mMapFile.getAbsolutePath());
@@ -137,6 +154,18 @@ public class TerrainSnapshot extends GdxMapApp {
 
         if (LABELS)
             mMap.layers().add(new LabelLayer(mMap, base));
+
+        if (LABELS) {
+            Bitmap pin = CanvasAdapter.newBitmap(24, 24, 0);
+            Canvas canvas = CanvasAdapter.newCanvas();
+            canvas.setBitmap(pin);
+            canvas.fillRectangle(0, 0, 24, 24, Color.BLUE);
+            ItemizedLayer markers = new ItemizedLayer(mMap, new ArrayList<MarkerInterface>(),
+                    new MarkerSymbol(pin, MarkerSymbol.HotspotPlace.BOTTOM_CENTER), null);
+            for (GeoPoint p : track.getPoints())
+                markers.addItem(new MarkerItem("", "", p));
+            mMap.layers().add(markers);
+        }
 
         if (TERRAIN) {
             final ElevationAPI elevation = new ElevationAPI(new DemFolderFS(mHgt));
@@ -244,6 +273,7 @@ public class TerrainSnapshot extends GdxMapApp {
         if (!timeout && (now - mShotStart < MIN_MS || now - mStableSince < STABLE_MS))
             return;
 
+        checkTaps(w, h);
         save(w, h, new File(mOut, SHOTS[mShot].name + ".png"));
         Runtime rt = Runtime.getRuntime();
         System.out.println("SHOT " + SHOTS[mShot].name + (timeout ? " TIMEOUT, still changing" : " ok")
@@ -271,6 +301,31 @@ public class TerrainSnapshot extends GdxMapApp {
         return changed;
     }
 
+    /**
+     * Points of the screen to the map and back. When the heights are shown, also compare them.
+     */
+    private void checkTaps(int w, int h) {
+        Point map = new Point(), screen = new Point();
+        int count = 0, off = 0, wrongHeight = 0;
+        for (int y = 20; y < h; y += 20)
+            for (int x = 20; x < w; x += 20) {
+                mMap.viewport().fromScreenPoint(x, y, map);
+                mMap.viewport().toScreenPoint(map.x, map.y, false, screen);
+                count++;
+                if (Math.hypot(screen.x - x, screen.y - y) > 2)
+                    off++;
+                Ground ground = mMap.viewport().getGround();
+                if (DEBUG_HEIGHT && ground != null) {
+                    int i = ((h - 1 - y) * w + x) * 4;
+                    int shown = (mPixels.get(i) & 0xff) << 8 | mPixels.get(i + 1) & 0xff;
+                    if (!(Math.abs(shown - ground.getElevation(map.x, map.y)) < 10))
+                        wrongHeight++;
+                }
+            }
+        System.out.println("SHOT   taps: " + count + ", more than 2 pixels off: " + off
+                + (DEBUG_HEIGHT ? ", other height than shown: " + wrongHeight : ""));
+    }
+
     private void save(int w, int h, File file) {
         BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < h; y++)
@@ -292,6 +347,7 @@ public class TerrainSnapshot extends GdxMapApp {
         GdxMapApp.init();
         Lwjgl3ApplicationConfiguration config = getConfig("TerrainSnapshot");
         config.useVsync(!FLIGHT);
+        config.setWindowedMode(Integer.getInteger("width", 1024), Integer.getInteger("height", 768));
         GdxMapApp.run(new TerrainSnapshot(new File(args[0]), new File(args[1]), new File(args[2])), config, Tile.SIZE);
     }
 }

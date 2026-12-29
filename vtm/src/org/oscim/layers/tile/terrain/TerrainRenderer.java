@@ -71,7 +71,8 @@ public class TerrainRenderer extends TileRenderer {
     private static final int SIDE = TerrainGrid.POINTS + 2;
 
     /**
-     * Range of the ground must change by this until tiles are selected again, in meters.
+     * Range of the ground must change by this until tiles are selected again, in meters. Less than the
+     * margin of the viewport.
      */
     private static final float RANGE_STEP = 50;
 
@@ -109,7 +110,7 @@ public class TerrainRenderer extends TileRenderer {
     private int mFrame;
     private int mTextureCount, mDrawnTextures;
 
-    private float mBase;
+    private TerrainGround mGround;
     private float mMin, mMax;
 
     TerrainRenderer(Map map) {
@@ -134,7 +135,7 @@ public class TerrainRenderer extends TileRenderer {
      * @return elevation in meters that is at height 0 of the view
      */
     public float getBase() {
-        return mBase;
+        return mGround == null ? 0 : mGround.base;
     }
 
     @Override
@@ -204,6 +205,9 @@ public class TerrainRenderer extends TileRenderer {
             return;
 
         boolean found = false;
+        int zoom = 0;
+        float base = mGround == null ? 0 : mGround.base;
+        HashMap<Long, TerrainGrid> grids = new HashMap<>();
         float min = Float.MAX_VALUE, max = -Float.MAX_VALUE;
         for (int i = 0; i < mDrawTiles.cnt; i++) {
             MapTile tile = mDrawTiles.tiles[i];
@@ -213,25 +217,30 @@ public class TerrainRenderer extends TileRenderer {
             found = true;
             min = Math.min(min, grid.min);
             max = Math.max(max, grid.max);
+            grids.put(key(tile), grid);
+            zoom = tile.zoomLevel;
 
-            double tiles = 1L << tile.zoomLevel;
+            double tiles = 1L << zoom;
             double x = v.pos.x * tiles - tile.tileX, y = v.pos.y * tiles - tile.tileY;
             if (x >= 0 && x < 1 && y >= 0 && y < 1)
-                mBase = grid.getHeight(x, y);
+                base = grid.getHeight(x, y);
         }
         setReady(found);
         if (!found)
             return;
 
-        min -= mBase;
-        max -= mBase;
-        if (Math.abs(min - mMin) > RANGE_STEP || Math.abs(max - mMax) > RANGE_STEP) {
-            mMin = min;
-            mMax = max;
+        TerrainGround last = mGround;
+        if (last == null || last.base != base || !last.hasGrids(zoom, grids))
+            mGround = new TerrainGround(zoom, grids, base, min, max);
+        v.setGround(mGround);
+        mMap.viewport().setGround(mGround);
+
+        if (Math.abs(min - base - mMin) > RANGE_STEP || Math.abs(max - base - mMax) > RANGE_STEP) {
+            mMin = min - base;
+            mMax = max - base;
             mMap.post(new Runnable() {
                 @Override
                 public void run() {
-                    mMap.viewport().setGroundRange(mMin, mMax);
                     mMap.events.fire(Map.POSITION_EVENT, mMap.getMapPosition());
                     mMap.updateMap(true);
                 }
@@ -356,12 +365,12 @@ public class TerrainRenderer extends TileRenderer {
 
         mShader.useProgram();
         gl.uniform1i(mShader.uTex, 0);
-        gl.uniform1f(mShader.uBase, mBase);
+        gl.uniform1f(mShader.uBase, mGround.base);
         GLState.enableVertexArrays(mShader.aPos, mShader.aHeight);
         GLState.bindElementBuffer(mGridIbo);
 
         double mapSize = Tile.SIZE * v.pos.scale;
-        float pixelPerMeter = (float) (1 / MercatorProjection.groundResolution(v.pos));
+        float pixelPerMeter = v.getPixelPerMeter();
 
         for (int i = 0; i < mDrawTiles.cnt; i++) {
             MapTile tile = mDrawTiles.tiles[i];
@@ -438,6 +447,10 @@ public class TerrainRenderer extends TileRenderer {
     }
 
     private static long key(Tile tile) {
-        return (long) tile.zoomLevel << 48 | (long) tile.tileX << 24 | tile.tileY;
+        return key(tile.zoomLevel, tile.tileX, tile.tileY);
+    }
+
+    static long key(int zoomLevel, int tileX, int tileY) {
+        return (long) zoomLevel << 48 | (long) tileX << 24 | tileY;
     }
 }

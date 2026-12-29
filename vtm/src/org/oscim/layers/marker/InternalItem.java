@@ -30,6 +30,10 @@ public class InternalItem {
     public float x, y;
     public double px, py;
     public float dy;
+    /**
+     * Meters, NaN on a flat map.
+     */
+    public float elevation;
 
     @Override
     public String toString() {

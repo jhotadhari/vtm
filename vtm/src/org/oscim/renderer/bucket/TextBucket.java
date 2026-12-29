@@ -219,11 +219,12 @@ public class TextBucket extends TextureBucket {
         int tmp = (int) (COORD_SCALE * it.x) & LBIT_MASK;
         short tx = (short) (tmp | (it.text.caption ? 1 : 0));
         short ty = (short) (COORD_SCALE * it.y);
+        short ground = elevation(it.elevation);
 
-        vertexItems.add(tx, ty, x1, y1, u1, v2);
-        vertexItems.add(tx, ty, x3, y3, u1, v1);
-        vertexItems.add(tx, ty, x2, y2, u2, v2);
-        vertexItems.add(tx, ty, x4, y4, u2, v1);
+        vertexItems.add(tx, ty, x1, y1, u1, v2, ground, (short) 0);
+        vertexItems.add(tx, ty, x3, y3, u1, v1, ground, (short) 0);
+        vertexItems.add(tx, ty, x2, y2, u2, v2, ground, (short) 0);
+        vertexItems.add(tx, ty, x4, y4, u2, v1, ground, (short) 0);
     }
 
     @Override

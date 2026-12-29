@@ -143,6 +143,7 @@ public final class SymbolBucket extends TextureBucket {
 
             /* add symbol items referencing the same bitmap */
             for (SymbolItem prev = it; it != null; it = it.next) {
+                short ground = elevation(it.elevation);
                 if (it.rotation == 0) { // without rotation
                     if (prev.bitmap != null && prev.bitmap != it.bitmap)
                         break;
@@ -176,10 +177,10 @@ public final class SymbolBucket extends TextureBucket {
 
                     short ty = (short) (COORD_SCALE * it.y);
 
-                    vertexItems.add(tx, ty, x1, y1, u1, v2);
-                    vertexItems.add(tx, ty, x1, y2, u1, v1);
-                    vertexItems.add(tx, ty, x2, y1, u2, v2);
-                    vertexItems.add(tx, ty, x2, y2, u2, v1);
+                    vertexItems.add(tx, ty, x1, y1, u1, v2, ground, (short) 0);
+                    vertexItems.add(tx, ty, x1, y2, u1, v1, ground, (short) 0);
+                    vertexItems.add(tx, ty, x2, y1, u2, v2, ground, (short) 0);
+                    vertexItems.add(tx, ty, x2, y2, u2, v1, ground, (short) 0);
                 } else { // with rotation
                     if (prev.bitmap != null && prev.bitmap != it.bitmap && prev.rotation != it.rotation)
                         break;
@@ -235,10 +236,10 @@ public final class SymbolBucket extends TextureBucket {
                             | (it.billboard ? 1 : 0)) + offsetX);
                     short ty = (short) ((COORD_SCALE * it.y) + offsetY);
 
-                    vertexItems.add(tx, ty, points[0], points[1], u1, v2); // lower-left
-                    vertexItems.add(tx, ty, points[2], points[3], u1, v1); // upper-left
-                    vertexItems.add(tx, ty, points[4], points[5], u2, v2); // upper-right
-                    vertexItems.add(tx, ty, points[6], points[7], u2, v1); // lower-right
+                    vertexItems.add(tx, ty, (short) points[0], (short) points[1], u1, v2, ground, (short) 0); // lower-left
+                    vertexItems.add(tx, ty, (short) points[2], (short) points[3], u1, v1, ground, (short) 0); // upper-left
+                    vertexItems.add(tx, ty, (short) points[4], (short) points[5], u2, v2, ground, (short) 0); // upper-right
+                    vertexItems.add(tx, ty, (short) points[6], (short) points[7], u2, v1, ground, (short) 0); // lower-right
                 }
 
                 /* six elements used to draw the four vertices */

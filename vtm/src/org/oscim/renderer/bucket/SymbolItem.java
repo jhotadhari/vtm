@@ -40,6 +40,7 @@ public class SymbolItem extends Inlist<SymbolItem> {
             it.texRegion = null;
             it.offset = null;
             it.rotation = 0;
+            it.elevation = Float.NaN;
             return true;
         }
     };
@@ -52,6 +53,11 @@ public class SymbolItem extends Inlist<SymbolItem> {
     public Bitmap bitmap;
     public PointF offset;
     public float rotation;
+
+    /**
+     * Elevation of the ground below in meters, NaN on a flat map.
+     */
+    public float elevation = Float.NaN;
 
     public void set(float x, float y, TextureRegion texture, boolean billboard) {
         set(x, y, texture, 0, billboard);

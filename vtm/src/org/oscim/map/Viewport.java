@@ -86,7 +86,12 @@ public class Viewport {
      */
     protected float mHeight, mWidth;
 
-    private float mGroundMin, mGroundMax;
+    /**
+     * Ground that is not loaded yet may be this much higher or lower, in meters.
+     */
+    private static final float GROUND_MARGIN = 100;
+
+    private volatile Ground mGround;
 
     public static final float VIEW_DISTANCE = 3.0f;
     public static final float VIEW_NEAR = 1;
@@ -221,24 +226,11 @@ public class Viewport {
      * @param add increase extents of box
      */
     public void getMapExtents(float[] box, float add) {
-        /* high ground is seen closer to the viewer, low ground farther away */
-        float near = 0, far = 0;
-        if (mGroundMin != 0 || mGroundMax != 0) {
-            double pixelPerMeter = 1 / MercatorProjection.groundResolution(mPos);
-            /* stay well below the camera */
-            float limit = mWidth * VIEW_DISTANCE / 2;
-            near = (float) Math.max(0, Math.min(limit, mGroundMax * pixelPerMeter));
-            far = (float) Math.min(0, Math.max(-limit, mGroundMin * pixelPerMeter));
-        }
-
-        /* bottom-right */
-        unproject(1, -1, near, box, 0);
-        /* bottom-left */
-        unproject(-1, -1, near, box, 2);
-        /* top-left */
-        unproject(-1, 1, far, box, 4);
-        /* top-right */
-        unproject(1, 1, far, box, 6);
+        Ground ground = mGround;
+        if (ground == null)
+            getPlaneExtents(box, 0);
+        else
+            getGroundExtents(box, ground);
 
         if (add == 0)
             return;
@@ -253,12 +245,196 @@ public class Viewport {
     }
 
     /**
-     * Set the lowest and highest ground in view, in meters relative to the ground at the center of
-     * the map. Both are 0 on a flat map.
+     * @param z height of the horizontal plane, in pixels
      */
-    public synchronized void setGroundRange(float min, float max) {
-        mGroundMin = min;
-        mGroundMax = max;
+    private void getPlaneExtents(float[] box, float z) {
+        /* bottom-right */
+        unproject(1, -1, z, box, 0);
+        /* bottom-left */
+        unproject(-1, -1, z, box, 2);
+        /* top-left */
+        unproject(-1, 1, z, box, 4);
+        /* top-right */
+        unproject(1, 1, z, box, 6);
+    }
+
+    /**
+     * What is visible of all planes between the lowest and the highest ground. The lowest reaches
+     * farthest to the sides and to the top of the screen, the highest is closest to the viewer.
+     */
+    private void getGroundExtents(float[] box, Ground ground) {
+        float pixelPerMeter = getPixelPerMeter();
+        /* stay well below the camera */
+        float limit = mWidth * VIEW_DISTANCE / 2;
+        float high = Math.max(0, Math.min(limit, (ground.max + GROUND_MARGIN - ground.base) * pixelPerMeter));
+        float low = Math.min(0, Math.max(-limit, (ground.min - GROUND_MARGIN - ground.base) * pixelPerMeter));
+
+        float[] near = new float[8];
+        getPlaneExtents(near, high);
+        getPlaneExtents(box, low);
+
+        /* direction of view on the map */
+        float dx = box[4] + box[6] - box[0] - box[2];
+        float dy = box[5] + box[7] - box[1] - box[3];
+        /* the sides of the planes are parallel: extend those of the lowest to the bottom of the highest */
+        for (int i = 0; i < 4; i += 2) {
+            int top = 6 - i;
+            float sx = box[i] - box[top], sy = box[i + 1] - box[top + 1];
+            float side = sx * dx + sy * dy;
+            if (side == 0)
+                continue;
+            float f = ((near[i] - box[top]) * dx + (near[i + 1] - box[top + 1]) * dy) / side;
+            if (f > 1) {
+                box[i] = box[top] + f * sx;
+                box[i + 1] = box[top + 1] + f * sy;
+            }
+        }
+    }
+
+    /**
+     * Set the ground that is drawn, or null for a flat map. Points on the map are then on the ground
+     * for all functions of this class.
+     */
+    public synchronized void setGround(Ground ground) {
+        mGround = ground;
+    }
+
+    /**
+     * @return null on a flat map
+     */
+    public Ground getGround() {
+        return mGround;
+    }
+
+    /**
+     * @return pixels per meter of height
+     */
+    public float getPixelPerMeter() {
+        return (float) (1 / MercatorProjection.groundResolution(mPos));
+    }
+
+    /**
+     * Height of the ground in pixels relative to the center of the map, 0 on a flat map.
+     */
+    private float getGroundHeight(double x, double y) {
+        Ground ground = mGround;
+        if (ground == null)
+            return 0;
+        float elevation = ground.getElevation(x, y);
+        return Float.isNaN(elevation) ? 0 : (elevation - ground.base) * getPixelPerMeter();
+    }
+
+    /**
+     * Follow the line of sight through a point of the screen from the viewer to the ground.
+     *
+     * @param x   -1 to 1
+     * @param y   -1 to 1
+     * @param out set to pixels relative to the center of the map
+     * @return false if it doesn't hit the ground
+     */
+    private boolean hitGround(float x, float y, float[] out) {
+        Ground ground = mGround;
+        if (ground == null)
+            return false;
+
+        mv[0] = x;
+        mv[1] = y;
+        mv[2] = -1;
+        mUnprojMatrix.prj(mv);
+        double nx = mv[0], ny = mv[1], nz = mv[2];
+        mv[0] = x;
+        mv[1] = y;
+        mv[2] = 1;
+        mUnprojMatrix.prj(mv);
+        double dx = mv[0] - nx, dy = mv[1] - ny, dz = mv[2] - nz;
+        if (dz >= 0)
+            return false;
+
+        float pixelPerMeter = getPixelPerMeter();
+        double start = Math.max(0, ((ground.max - ground.base) * pixelPerMeter + 1 - nz) / dz);
+        double end = Math.min(1, ((ground.min - ground.base) * pixelPerMeter - 1 - nz) / dz);
+        double size = mPos.scale * Tile.SIZE;
+        double step = ground.resolution * size / 2 / Math.max(1e-6, Math.sqrt(dx * dx + dy * dy));
+        step = Math.max(step, (end - start) / 1000);
+
+        double above = start;
+        for (double t = start; t <= end + step; t += step) {
+            float elevation = ground.getElevation(mPos.x + (nx + t * dx) / size, mPos.y + (ny + t * dy) / size);
+            if (Float.isNaN(elevation) || nz + t * dz > (elevation - ground.base) * pixelPerMeter) {
+                above = t;
+                continue;
+            }
+            /* between the last two steps */
+            double below = t;
+            for (int i = 0; i < 12; i++) {
+                double mid = (above + below) / 2;
+                elevation = ground.getElevation(mPos.x + (nx + mid * dx) / size, mPos.y + (ny + mid * dy) / size);
+                if (Float.isNaN(elevation) || nz + mid * dz > (elevation - ground.base) * pixelPerMeter)
+                    above = mid;
+                else
+                    below = mid;
+            }
+            out[0] = (float) (nx + below * dx);
+            out[1] = (float) (ny + below * dy);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether a point on the ground is behind higher ground. Always false on a flat map.
+     *
+     * @param x map position, 0 to 1
+     * @param y map position, 0 to 1
+     */
+    public synchronized boolean isHidden(double x, double y) {
+        Ground ground = mGround;
+        if (ground == null)
+            return false;
+
+        float pixelPerMeter = getPixelPerMeter();
+        double size = mPos.scale * Tile.SIZE;
+        double px = (x - mPos.x) * size, py = (y - mPos.y) * size;
+        double pz = getGroundHeight(x, y);
+
+        /* the line from the point to the viewer */
+        mv[0] = (float) px;
+        mv[1] = (float) py;
+        mv[2] = (float) pz;
+        mViewProjMatrix.prj(mv);
+        mv[2] = -1;
+        mUnprojMatrix.prj(mv);
+        double dx = mv[0] - px, dy = mv[1] - py, dz = mv[2] - pz;
+        double length = Math.sqrt(dx * dx + dy * dy);
+        if (dz <= 0 || length == 0)
+            return false;
+
+        double cell = ground.resolution * size;
+        double end = Math.min(1, ((ground.max - ground.base) * pixelPerMeter - pz) / dz);
+        double step = Math.max(cell / length, end / 500);
+        /* the ground around the point itself is only about as high as it seems */
+        for (double t = 2 * step; t < end; t += step) {
+            float elevation = ground.getElevation(x + t * dx / size, y + t * dy / size);
+            if ((elevation - ground.base) * pixelPerMeter > pz + t * dz)
+                return true;
+        }
+        return false;
+    }
+
+    /**
+     * Get the point that appears at the same place of the screen when the map is flat.
+     *
+     * @param x   map position, 0 to 1
+     * @param y   map position, 0 to 1
+     * @param out set to pixels relative to the center of the map
+     */
+    public synchronized void toPlane(double x, double y, float[] out) {
+        double size = mPos.scale * Tile.SIZE;
+        mv[0] = (float) ((x - mPos.x) * size);
+        mv[1] = (float) ((y - mPos.y) * size);
+        mv[2] = getGroundHeight(x, y);
+        mViewProjMatrix.prj(mv);
+        unproject(mv[0], mv[1], 0, out, 0);
     }
 
     protected synchronized void unproject(float x, float y, float[] coords, int position) {
@@ -374,7 +550,8 @@ public class Viewport {
         float mx = (float) (1 - (x / mWidth * 2));
         float my = (float) (1 - (y / mHeight * 2));
 
-        unproject(-mx, my, out, 0);
+        if (!hitGround(-mx, my, out))
+            unproject(-mx, my, out, 0);
     }
 
     /**
@@ -455,7 +632,7 @@ public class Viewport {
         mv[0] = (float) (x * cs - cx);
         mv[1] = (float) (y * cs - cy);
 
-        mv[2] = 0;
+        mv[2] = getGroundHeight(x, y);
         mv[3] = 1;
 
         mViewProjMatrix.prj(mv);
@@ -478,8 +655,7 @@ public class Viewport {
 
         mHeight = viewport.mHeight;
         mWidth = viewport.mWidth;
-        mGroundMin = viewport.mGroundMin;
-        mGroundMax = viewport.mGroundMax;
+        mGround = viewport.mGround;
         mProjMatrix.copy(viewport.mProjMatrix);
         mProjMatrixUnscaled.copy(viewport.mProjMatrixUnscaled);
         mProjMatrixInverse.copy(viewport.mProjMatrixInverse);
