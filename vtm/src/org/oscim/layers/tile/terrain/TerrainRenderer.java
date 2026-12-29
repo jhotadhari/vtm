@@ -50,10 +50,10 @@ public class TerrainRenderer extends TileRenderer {
     private static final Logger log = Logger.getLogger(TerrainRenderer.class.getName());
 
     /**
-     * Width and height of the textures. More than {@link Tile#SIZE}, as tiles are shown larger than
-     * that between two zoom levels.
+     * Width and height of the textures. 1024 is slightly sharper, but takes four times the memory, which
+     * is about 5 MB for each of up to 50 tiles on a phone.
      */
-    public static int TEXTURE_SIZE = 1024;
+    public static int TEXTURE_SIZE = 512;
 
     /**
      * Shows the height as color: meters = 256 * red + green.

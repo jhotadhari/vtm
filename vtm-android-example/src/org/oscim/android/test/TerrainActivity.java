@@ -69,7 +69,7 @@ public class TerrainActivity extends MapActivity {
 
         Intent intent = getIntent();
         mFlat = intent.getBooleanExtra("flat", false);
-        TerrainRenderer.TEXTURE_SIZE = intent.getIntExtra("texture", 1024);
+        TerrainRenderer.TEXTURE_SIZE = intent.getIntExtra("texture", TerrainRenderer.TEXTURE_SIZE);
 
         final DemFolderFS hgt = new DemFolderFS(new File(getFilesDir(), "terrain"));
         File map;
