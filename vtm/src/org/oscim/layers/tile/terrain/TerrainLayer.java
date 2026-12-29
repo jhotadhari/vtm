@@ -44,6 +44,14 @@ public class TerrainLayer extends TileLayer {
         initLoader(getNumLoaders());
     }
 
+    /**
+     * @param exaggeration mountains are drawn this many times as high as they are, 1 is true to scale
+     */
+    public void setExaggeration(float exaggeration) {
+        ((TerrainRenderer) mRenderer).setExaggeration(exaggeration);
+        mMap.updateMap(true);
+    }
+
     @Override
     protected TileLoader createLoader() {
         return new TileLoader(mTileManager) {

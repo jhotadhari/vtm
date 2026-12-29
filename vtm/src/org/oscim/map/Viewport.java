@@ -421,13 +421,16 @@ public class Viewport {
     }
 
     /**
-     * @return pixels per meter of height, 0 where the ground is even because it is zoomed out
+     * @return pixels per meter of height as it is drawn, 0 where the ground is even because it is zoomed
+     * out
      */
     public float getPixelPerMeter() {
         double part = Math.log(mPos.scale) / Math.log(2) - Ground.MIN_ZOOM;
         if (part <= 0)
             return 0;
-        return (float) (Math.min(1, part) / MercatorProjection.groundResolution(mPos));
+        Ground ground = mGround;
+        float exaggeration = ground == null ? 1 : ground.exaggeration;
+        return (float) (exaggeration * Math.min(1, part) / MercatorProjection.groundResolution(mPos));
     }
 
     /**

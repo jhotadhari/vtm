@@ -43,6 +43,10 @@ public class MapRenderer {
 
     private final Map mMap;
     private final GLViewport mViewport;
+    /**
+     * Of the last frame
+     */
+    private TerrainRenderer mTerrain;
 
     private static float[] mClearColor;
 
@@ -149,6 +153,12 @@ public class MapRenderer {
         for (LayerRenderer renderer : layers)
             if (renderer instanceof TerrainRenderer)
                 terrain = (TerrainRenderer) renderer;
+
+        if (mTerrain != null && mTerrain != terrain) {
+            mTerrain.dispose();
+            ((LayerRenderer) mTerrain).isInitialized = false;
+        }
+        mTerrain = terrain;
 
         if (terrain != null) {
             update(terrain);

@@ -131,7 +131,7 @@ public class TerrainRenderer extends TileRenderer {
 
     private Shader mShader;
     private int mGridVbo, mGridIbo, mIndices;
-    private int mFbo;
+    private int mFbo, mDepthBuffer;
     private int mFrame;
     private int mTextureCount, mDrawnTextures;
 
@@ -141,6 +141,7 @@ public class TerrainRenderer extends TileRenderer {
     private final HashMap<Long, TerrainGrid> mProvisional = new HashMap<>();
     private TerrainGround mGround;
     private float mMin, mMax;
+    private volatile float mExaggeration = 1;
 
     TerrainRenderer(Map map, ElevationSource source, boolean globe) {
         mMap = map;
@@ -167,6 +168,42 @@ public class TerrainRenderer extends TileRenderer {
      */
     public float getBase() {
         return mGround == null ? 0 : mGround.base;
+    }
+
+    void setExaggeration(float exaggeration) {
+        mExaggeration = exaggeration;
+    }
+
+    /**
+     * Free all textures. They are drawn again with the next frame, so this is for a map that is not
+     * visible. To be called on the GL thread.
+     */
+    public synchronized void releaseTextures() {
+        for (Texture t : mTextures.values())
+            mFree.push(t.id);
+        mTextures.clear();
+        deleteFreeTextures(0);
+    }
+
+    /**
+     * Free everything on the GPU after the layer was removed. When it is added again, it starts from
+     * the beginning. To be called on the GL thread.
+     */
+    public synchronized void dispose() {
+        if (mShader == null)
+            return;
+        mShader = null;
+        setReady(false);
+        releaseTextures();
+        for (TerrainGrid grid : mProvisional.values())
+            grid.dispose();
+        mProvisional.clear();
+        mGround = null;
+        GLState.bindVertexBuffer(GLState.UNBIND);
+        GLState.bindElementBuffer(GLState.UNBIND);
+        GLUtils.glDeleteBuffers(2, new int[]{mGridVbo, mGridIbo});
+        GLUtils.glDeleteFrameBuffers(1, new int[]{mFbo});
+        GLUtils.glDeleteRenderBuffers(1, new int[]{mDepthBuffer});
     }
 
     @Override
@@ -219,7 +256,7 @@ public class TerrainRenderer extends TileRenderer {
 
     private void createFramebuffer() {
         mFbo = GLUtils.glGenFrameBuffers(1)[0];
-        int buffer = GLUtils.glGenRenderBuffers(1)[0];
+        int buffer = mDepthBuffer = GLUtils.glGenRenderBuffers(1)[0];
         int previous = GLState.getFramebuffer();
         GLState.bindFramebuffer(mFbo);
         gl.bindRenderbuffer(GL.RENDERBUFFER, buffer);
@@ -264,13 +301,15 @@ public class TerrainRenderer extends TileRenderer {
             return;
 
         TerrainGround last = mGround;
-        if (last == null || last.base != base || !last.hasGrids(zoom, grids))
-            mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings, mGlobe);
+        float exaggeration = mExaggeration;
+        boolean stretched = last != null && last.exaggeration != exaggeration;
+        if (last == null || last.base != base || stretched || !last.hasGrids(zoom, grids))
+            mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings, mGlobe, exaggeration);
         mSurroundings.update(zoom, v.pos.x, v.pos.y);
         v.setGround(mGround);
         mMap.viewport().setGround(mGround);
 
-        if (last == null || Math.abs(min - base - mMin) > RANGE_STEP || Math.abs(max - base - mMax) > RANGE_STEP) {
+        if (last == null || stretched || Math.abs(min - base - mMin) > RANGE_STEP || Math.abs(max - base - mMax) > RANGE_STEP) {
             mMin = min - base;
             mMax = max - base;
             mMap.post(new Runnable() {
@@ -330,7 +369,7 @@ public class TerrainRenderer extends TileRenderer {
         mDetail.zoomLevel = FastMath.log2((int) mDetail.scale);
         drawTextures(v, layers, background);
         drawGround(v, background);
-        releaseTextures();
+        reuseTextures();
     }
 
     private void drawTextures(GLViewport v, LayerRenderer[] layers, float[] background) {
@@ -514,7 +553,7 @@ public class TerrainRenderer extends TileRenderer {
     /**
      * Textures of tiles that are out of view are used for other tiles.
      */
-    private void releaseTextures() {
+    private void reuseTextures() {
         for (Iterator<Texture> it = mTextures.values().iterator(); it.hasNext(); ) {
             Texture t = it.next();
             if (t.frame != mFrame) {
@@ -522,9 +561,13 @@ public class TerrainRenderer extends TileRenderer {
                 it.remove();
             }
         }
-        if (mFree.size() <= MAX_FREE)
+        deleteFreeTextures(MAX_FREE);
+    }
+
+    private void deleteFreeTextures(int keep) {
+        if (mFree.size() <= keep)
             return;
-        int[] ids = new int[mFree.size() - MAX_FREE];
+        int[] ids = new int[mFree.size() - keep];
         for (int i = 0; i < ids.length; i++)
             ids[i] = mFree.pop();
         /* the state must not remember a deleted id */

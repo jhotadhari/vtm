@@ -30,8 +30,8 @@ class TerrainGround extends Ground {
      * @param grids by {@link TerrainRenderer#key}, not changed any more
      */
     TerrainGround(int zoom, HashMap<Long, TerrainGrid> grids, float base, float min, float max,
-                  TerrainSurroundings surroundings, boolean globe) {
-        super(base, min, max, 1.0 / (1L << zoom) / TerrainGrid.CELLS, globe);
+                  TerrainSurroundings surroundings, boolean globe, float exaggeration) {
+        super(base, min, max, 1.0 / (1L << zoom) / TerrainGrid.CELLS, globe, exaggeration);
         mZoom = zoom;
         mTiles = 1L << zoom;
         mGrids = grids;
