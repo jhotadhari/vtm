@@ -26,6 +26,7 @@ import org.oscim.backend.canvas.Canvas;
 import org.oscim.backend.canvas.Color;
 import org.oscim.core.GeoPoint;
 import org.oscim.core.MapPosition;
+import org.oscim.core.MercatorProjection;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.gdx.GdxMapApp;
@@ -44,6 +45,7 @@ import org.oscim.layers.marker.MarkerSymbol;
 import org.oscim.map.Ground;
 import org.oscim.map.ViewController;
 import org.oscim.map.Viewport;
+import org.oscim.theme.ThemeLoader;
 import org.oscim.theme.internal.VtmThemes;
 import org.oscim.tiling.source.hills.HillshadingTileSource;
 import org.oscim.tiling.source.mapfile.MapFileTileSource;
@@ -174,6 +176,11 @@ public class TerrainSnapshot extends GdxMapApp {
         VectorTileLayer base = null;
         if (WORLD != null) {
             mMap.setBaseMap(new BitmapTileLayer(mMap, new MbtilesTileSource(new File(WORLD), 1, 8)));
+            if (LABELS) {
+                base = new VectorTileLayer(mMap, new WorldLabels());
+                base.setTheme(ThemeLoader.load(WorldLabels.getTheme()));
+                mMap.layers().add(base);
+            }
         } else {
             MapFileTileSource source = new MapFileTileSource();
             source.setMapFile(mMapFile.getAbsolutePath());
@@ -204,10 +211,28 @@ public class TerrainSnapshot extends GdxMapApp {
                     new MarkerSymbol(pin, MarkerSymbol.HotspotPlace.BOTTOM_CENTER), null);
             for (GeoPoint p : track.getPoints())
                 markers.addItem(new MarkerItem("", "", p));
+            if (WORLD != null) {
+                /* every second one lies on the map instead of standing upright */
+                Bitmap flat = CanvasAdapter.newBitmap(24, 24, 0);
+                canvas = CanvasAdapter.newCanvas();
+                canvas.setBitmap(flat);
+                canvas.fillRectangle(0, 0, 24, 24, Color.GREEN);
+                MarkerSymbol lying = new MarkerSymbol(flat, MarkerSymbol.HotspotPlace.CENTER, false);
+                for (int i = 0; i < WorldLabels.NAMES.length; i++) {
+                    MarkerItem item = new MarkerItem("", "", new GeoPoint(WorldLabels.POSITIONS[2 * i],
+                            WorldLabels.POSITIONS[2 * i + 1]));
+                    if (i % 2 == 1)
+                        item.setMarker(lying);
+                    markers.addItem(item);
+                }
+            }
             mMap.layers().add(markers);
 
             LocationLayer location = new LocationLayer(mMap);
-            location.setPosition(42.5810, 1.4590, 150);
+            if (WORLD != null)
+                location.setPosition(48.0, 7.8, 150);
+            else
+                location.setPosition(42.5810, 1.4590, 150);
             mMap.layers().add(location);
         }
 
@@ -416,6 +441,12 @@ public class TerrainSnapshot extends GdxMapApp {
             System.out.println("SHOT turn " + step + ": latitude " + pos.getLatitude() + ", zoom " + pos.getZoom()
                     + ", radius " + (v.getGlobe() == null ? "flat" : v.getGlobe().radius)
                     + ", textures drawn " + ((TerrainRenderer) mTerrain.tileRenderer()).getDrawnTextures());
+        if (step == 20 || step == 60 || step == 90) {
+            int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
+            mPixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+            gl.readPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, mPixels);
+            save(w, h, new File(mOut, "turn" + step + ".png"));
+        }
         if (step == 400)
             Gdx.app.exit();
     }
@@ -462,6 +493,8 @@ public class TerrainSnapshot extends GdxMapApp {
 
         System.out.println("SHOT   tilt " + mMap.getMapPosition().getTilt() + " of " + SHOTS[mShot].tilt);
         checkTaps(w, h);
+        if (WORLD != null && LABELS)
+            checkMarkers(w, h);
         save(w, h, new File(mOut, SHOTS[mShot].name + ".png"));
         Runtime rt = Runtime.getRuntime();
         System.out.println("SHOT " + SHOTS[mShot].name + (timeout ? " TIMEOUT, still changing" : " ok")
@@ -519,6 +552,34 @@ public class TerrainSnapshot extends GdxMapApp {
             }
         System.out.println("SHOT   taps: " + count + ", more than 2 pixels off: " + off
                 + (DEBUG_HEIGHT ? ", other height than shown: " + wrongHeight : ""));
+    }
+
+    /**
+     * Whether the markers of the cities are where the viewport says, and only those that can be seen.
+     */
+    private void checkMarkers(int w, int h) {
+        int right = 0, hidden = 0;
+        StringBuilder wrong = new StringBuilder();
+        Point p = new Point();
+        for (int i = 0; i < WorldLabels.NAMES.length; i++) {
+            MercatorProjection.project(new GeoPoint(WorldLabels.POSITIONS[2 * i], WorldLabels.POSITIONS[2 * i + 1]), p);
+            boolean behind = mMap.viewport().isHidden(p.x, p.y);
+            mMap.viewport().toScreenPoint(p.x, p.y, false, p);
+            /* the upright ones stand on their position */
+            int x = (int) p.x, y = (int) p.y - (i % 2 == 0 ? 12 : 0);
+            if (x < 0 || y < 0 || x >= w || y >= h)
+                continue;
+            int at = ((h - 1 - y) * w + x) * 4;
+            int r = mPixels.get(at) & 0xff, g = mPixels.get(at + 1) & 0xff, b = mPixels.get(at + 2) & 0xff;
+            boolean shown = i % 2 == 0 ? r < 40 && g < 40 && b > 215 : r < 40 && g > 215 && b < 40;
+            if (behind)
+                hidden++;
+            if (shown == behind)
+                wrong.append(' ').append(WorldLabels.NAMES[i]).append(behind ? " (behind)" : "");
+            else
+                right++;
+        }
+        System.out.println("SHOT   markers: right " + right + ", of these hidden " + hidden + ", wrong:" + wrong);
     }
 
     private void save(int w, int h, File file) {

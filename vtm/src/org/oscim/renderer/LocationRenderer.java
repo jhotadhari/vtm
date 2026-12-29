@@ -25,6 +25,7 @@ import org.oscim.core.MapPosition;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.layers.Layer;
+import org.oscim.map.Globe;
 import org.oscim.map.Map;
 import org.oscim.utils.FastMath;
 import org.oscim.utils.math.Interpolation;
@@ -63,6 +64,7 @@ public class LocationRenderer extends LayerRenderer {
     private int uMode;
 
     private final Point mIndicatorPosition = new Point();
+    private final float[] mMatrix = new float[16];
 
     private final Point mScreenPoint = new Point();
     private final Box mBBox = new Box();
@@ -181,6 +183,14 @@ public class LocationRenderer extends LayerRenderer {
         int width = mMap.getWidth();
         int height = mMap.getHeight();
 
+        Globe globe = v.getGlobe();
+        if (globe != null && !mCenter && globe.isHidden(mLocation.x, mLocation.y)) {
+            /* on the other side */
+            animate(false);
+            setReady(false);
+            return;
+        }
+
         double x, y;
         if (mCenter) {
             x = (width >> 1) + width * mMap.viewport().getMapViewCenterX();
@@ -193,7 +203,7 @@ public class LocationRenderer extends LayerRenderer {
             x = mLocation.x;
             y = mLocation.y;
 
-            if (!mBBox.contains(mLocation)) {
+            if (globe == null && !mBBox.contains(mLocation)) {
                 x = FastMath.clamp(x, mBBox.xmin, mBBox.xmax);
                 y = FastMath.clamp(y, mBBox.ymin, mBBox.ymax);
             }
@@ -234,10 +244,6 @@ public class LocationRenderer extends LayerRenderer {
 
     @Override
     public void render(GLViewport v) {
-        /* TODO */
-        if (v.getGlobe() != null)
-            return;
-
         GLState.useProgram(mShaderProgram);
         GLState.blend(true);
         GLState.test(false, false);
@@ -265,8 +271,14 @@ public class LocationRenderer extends LayerRenderer {
         double y = mIndicatorPosition.y - v.pos.y;
         double tileScale = Tile.SIZE * v.pos.scale;
 
-        v.mvp.setTransScale((float) (x * tileScale), (float) (y * tileScale), 1);
-        v.mvp.setValue(14, v.getGroundHeight(mIndicatorPosition.x, mIndicatorPosition.y));
+        Globe globe = v.getGlobe();
+        if (globe != null) {
+            globe.getMatrix(mIndicatorPosition.x, mIndicatorPosition.y, mMatrix);
+            v.mvp.set(mMatrix);
+        } else {
+            v.mvp.setTransScale((float) (x * tileScale), (float) (y * tileScale), 1);
+            v.mvp.setValue(14, v.getGroundHeight(mIndicatorPosition.x, mIndicatorPosition.y));
+        }
         v.mvp.multiplyMM(v.viewproj, v.mvp);
         v.mvp.setAsUniform(hMatrixPosition);
 

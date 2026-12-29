@@ -25,9 +25,11 @@ import org.oscim.layers.tile.MapTile;
 import org.oscim.layers.tile.TileRenderer;
 import org.oscim.layers.tile.TileSet;
 import org.oscim.layers.tile.ZoomLimiter;
+import org.oscim.map.Globe;
 import org.oscim.map.Ground;
 import org.oscim.map.Map;
 import org.oscim.map.Viewport;
+import org.oscim.renderer.MapRenderer;
 import org.oscim.renderer.bucket.SymbolBucket;
 import org.oscim.renderer.bucket.SymbolItem;
 import org.oscim.renderer.bucket.TextItem;
@@ -84,6 +86,8 @@ public class LabelPlacement {
      */
     private final Viewport mView = new GroundView();
     private Ground mGround;
+    private Globe mGlobe;
+    private static final float MAX_DISTANCE = (Short.MAX_VALUE - 1) / MapRenderer.COORD_SCALE;
 
     /**
      * Set by {@link #findGround}: elevation, and the offset from the position on the map to the
@@ -171,6 +175,15 @@ public class LabelPlacement {
 
         double size = pos.scale * Tile.SIZE;
         double mapX = pos.x + x / size, mapY = pos.y + y / size;
+        if (mGlobe != null) {
+            /* vertices are 16 bit */
+            if (Math.abs(x) > MAX_DISTANCE || Math.abs(y) > MAX_DISTANCE || !mGlobe.isOnScreen(mapX, mapY, 1.1f))
+                return false;
+            mView.toPlane(mapX, mapY, mPlane);
+            mOffsetX = mPlane[0] - x;
+            mOffsetY = mPlane[1] - y;
+            return isVisible(mPlane[0], mPlane[1]);
+        }
         mElevation = mGround.getElevation(mapX, mapY);
         if (Float.isNaN(mElevation) || mView.isHidden(mapX, mapY))
             return false;
@@ -260,7 +273,7 @@ public class LabelPlacement {
             l.y = (float) ((dy + ti.y) * scale);
             placeLabelFrom(l, ti);
 
-            if (!wayIsVisible(l) || !findGround(pos, l.x, l.y))
+            if (mGlobe == null && !wayIsVisible(l) || !findGround(pos, l.x, l.y))
                 continue;
 
             l.elevation = mElevation;
@@ -325,7 +338,7 @@ public class LabelPlacement {
             l.clone(ti);
             l.x = (float) ((dx + ti.x) * scale);
             l.y = (float) ((dy + ti.y) * scale);
-            if (!isVisible(l.x, l.y) || !findGround(pos, l.x, l.y))
+            if (mGlobe == null && !isVisible(l.x, l.y) || !findGround(pos, l.x, l.y))
                 continue;
 
             l.elevation = mElevation;
@@ -390,6 +403,7 @@ public class LabelPlacement {
             changedPos = mView.getMapPosition(pos) || ground != mGround;
         }
         mGround = ground;
+        mGlobe = ground == null ? null : mView.getGlobe();
 
         /* do not loop! */
         if (!changedTiles && !changedPos)
@@ -490,7 +504,7 @@ public class LabelPlacement {
             l.y = (float) ((dy + l.item.y) * sscale);
             placeLabelFrom(l, l.item);
 
-            if (!wayIsVisible(l) || !findGround(pos, l.x, l.y)) {
+            if (mGlobe == null && !wayIsVisible(l) || !findGround(pos, l.x, l.y)) {
                 l = mPool.releaseAndGetNext(l);
                 continue;
             }
@@ -595,7 +609,7 @@ public class LabelPlacement {
                 int x = (int) ((dx + ti.x) * scale);
                 int y = (int) ((dy + ti.y) * scale);
 
-                if (!isVisible(x, y) || !findGround(pos, x, y))
+                if (mGlobe == null && !isVisible(x, y) || !findGround(pos, x, y))
                     continue;
 
                 SymbolItem s = SymbolItem.pool.get();

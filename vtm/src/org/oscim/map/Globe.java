@@ -160,9 +160,34 @@ public final class Globe {
     }
 
     /**
+     * Matrix for something flat that lies on the globe: x to the east, y to the south, in pixels.
+     *
+     * @param out 16 values, to be multiplied by the view
+     */
+    public void getMatrix(double x, double y, float[] out) {
+        double lon = 2 * Math.PI * wrap(x - mX), m = Math.PI * (1 - 2 * y);
+        double cos = 1 / Math.cosh(m), sin = Math.tanh(m), sinLon = Math.sin(lon), cosLon = Math.cos(lon);
+        double[] p = new double[6];
+        project(lon, cos, sin, sinLon, cosLon, y, p);
+        double flat = 1 - amount;
+        out[0] = (float) (flat + amount * cosLon);
+        out[1] = (float) (-amount * sinLatitude * sinLon);
+        out[2] = (float) (-amount * cosLatitude * sinLon);
+        out[4] = (float) (amount * sin * sinLon);
+        out[5] = (float) (flat + amount * (sinLatitude * sin * cosLon + cosLatitude * cos));
+        out[6] = (float) (amount * (cosLatitude * sin * cosLon - sinLatitude * cos));
+        for (int i = 0; i < 3; i++) {
+            out[8 + i] = (float) p[3 + i];
+            out[12 + i] = (float) p[i];
+        }
+        out[3] = out[7] = out[11] = 0;
+        out[15] = 1;
+    }
+
+    /**
      * Whether a point is behind the horizon.
      */
-    boolean isHidden(double x, double y) {
+    public boolean isHidden(double x, double y) {
         double[] p = new double[6];
         project(x, y, p);
         return getFacing(p) < 0;
@@ -218,11 +243,13 @@ public final class Globe {
 
     /**
      * Whether a point is on the screen and not behind the horizon.
+     *
+     * @param margin 1 for the size of the screen
      */
-    boolean isOnScreen(double x, double y) {
+    public boolean isOnScreen(double x, double y, float margin) {
         double[] p = new double[6];
         project(x, y, p);
-        double w = clip(3, p);
+        double w = clip(3, p) * margin;
         return getFacing(p) >= 0 && Math.abs(clip(0, p)) <= w && Math.abs(clip(1, p)) <= w;
     }
 

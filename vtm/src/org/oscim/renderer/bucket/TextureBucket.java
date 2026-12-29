@@ -18,6 +18,8 @@
 package org.oscim.renderer.bucket;
 
 import org.oscim.backend.GL;
+import org.oscim.core.Tile;
+import org.oscim.map.Globe;
 import org.oscim.map.Ground;
 import org.oscim.renderer.GLShader;
 import org.oscim.renderer.GLState;
@@ -97,6 +99,7 @@ public class TextureBucket extends RenderBucket {
 
     static class Shader extends GLShader {
         int uMV, uProj, uScale, uCoordScale, uTexSize, uGround, aPos, aTexCoord;
+        int uAmount, uGlobe, uView, uShift, uMercator;
 
         Shader() {
             if (!create("texture_layer"))
@@ -108,6 +111,11 @@ public class TextureBucket extends RenderBucket {
             uCoordScale = getUniform("u_coord_scale");
             uTexSize = getUniform("u_div");
             uGround = getUniform("u_ground");
+            uAmount = getUniform("u_amount");
+            uGlobe = getUniform("u_globe");
+            uView = getUniform("u_view");
+            uShift = getUniform("u_shift");
+            uMercator = getUniform("u_mercator");
             aPos = getAttrib("a_pos");
             aTexCoord = getAttrib("a_tex_coord");
         }
@@ -150,6 +158,11 @@ public class TextureBucket extends RenderBucket {
             else
                 gl.uniform2f(shader.uGround, v.getPixelPerMeter(), ground.base);
 
+            Globe globe = v.getGlobe();
+            gl.uniform1f(shader.uAmount, globe == null ? 0 : globe.amount);
+            if (globe != null)
+                setGlobe(globe, v);
+
             v.proj.setAsUniform(shader.uProj);
             v.mvp.setAsUniform(shader.uMV);
 
@@ -175,6 +188,24 @@ public class TextureBucket extends RenderBucket {
             }
 
             return b.next;
+        }
+
+        private static void setGlobe(Globe globe, GLViewport v) {
+            gl.uniform3f(shader.uGlobe, (float) globe.radius, (float) globe.sinLatitude, (float) globe.cosLatitude);
+            v.view.setAsUniform(shader.uView);
+
+            /* the matrix has the view applied already: find the move and the scale on the map before that */
+            float[] mv = new float[16], view = new float[16];
+            v.mvp.get(mv);
+            v.view.get(view);
+            float x = mv[12] - view[12], y = mv[13] - view[13], z = mv[14] - view[14];
+            gl.uniform3f(shader.uShift,
+                    view[0] * x + view[1] * y + view[2] * z,
+                    view[4] * x + view[5] * y + view[6] * z,
+                    (float) Math.sqrt(mv[0] * mv[0] + mv[1] * mv[1] + mv[2] * mv[2]));
+            /* radians per pixel, Mercator latitude of the center in radians */
+            gl.uniform2f(shader.uMercator, (float) (2 * Math.PI / (Tile.SIZE * v.pos.scale)),
+                    (float) (Math.PI * (1 - 2 * v.pos.y)));
         }
     }
 

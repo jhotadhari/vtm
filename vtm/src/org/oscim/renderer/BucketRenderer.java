@@ -80,10 +80,6 @@ public class BucketRenderer extends LayerRenderer {
      */
     @Override
     public synchronized void render(GLViewport v) {
-        /* TODO bend labels, symbols and markers too */
-        if (v.getGlobe() != null)
-            return;
-
         MapPosition layerPos = mMapPosition;
 
         GLState.test(false, false);
@@ -92,10 +88,17 @@ public class BucketRenderer extends LayerRenderer {
         float div = (float) (v.pos.scale / layerPos.scale);
 
         boolean project = true;
+        boolean globe = v.getGlobe() != null;
 
         setMatrix(v, project);
 
         for (RenderBucket b = buckets.get(); b != null; ) {
+
+            if (globe && b.type != SYMBOL) {
+                /* TODO only draped layers and symbols are bent */
+                b = b.next;
+                continue;
+            }
 
             buckets.bind();
 

@@ -24,8 +24,10 @@ import org.oscim.core.MercatorProjection;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.renderer.BucketRenderer;
+import org.oscim.map.Globe;
 import org.oscim.map.Ground;
 import org.oscim.renderer.GLViewport;
+import org.oscim.renderer.MapRenderer;
 import org.oscim.renderer.bucket.SymbolBucket;
 import org.oscim.renderer.bucket.SymbolItem;
 import org.oscim.utils.Parameters;
@@ -51,6 +53,13 @@ public class MarkerRenderer extends BucketRenderer {
     protected InternalItem[] mItems;
 
     private Ground mGround;
+
+    private static final float MAX_DISTANCE = (Short.MAX_VALUE - 1) / MapRenderer.COORD_SCALE;
+
+    /**
+     * To show items on a globe that are partially visible.
+     */
+    private static final float GLOBE_MARGIN = 1.3f;
 
     public MarkerRenderer(MarkerLayer markerLayer, MarkerSymbol defaultSymbol) {
         mSymbolLayer = new SymbolBucket();
@@ -93,6 +102,8 @@ public class MarkerRenderer extends BucketRenderer {
         float cos = (float) Math.cos(angle);
         float sin = (float) Math.sin(angle);
 
+        Globe globe = v.getGlobe();
+
         /* check visibility */
         for (InternalItem it : mItems) {
             it.changes = false;
@@ -103,6 +114,20 @@ public class MarkerRenderer extends BucketRenderer {
                 it.x -= (flip << 1);
             else if (it.x < -flip)
                 it.x += (flip << 1);
+
+            if (globe != null) {
+                it.elevation = Float.NaN;
+                /* vertices are 16 bit */
+                if (Math.abs(it.x) > MAX_DISTANCE || Math.abs(it.y) > MAX_DISTANCE
+                        || !globe.isOnScreen(it.px, it.py, GLOBE_MARGIN)) {
+                    if (it.visible)
+                        it.changes = true;
+                    continue;
+                }
+                show(it, sin, cos);
+                numVisible++;
+                continue;
+            }
 
             it.elevation = ground == null ? Float.NaN : ground.getElevation(it.px, it.py);
             boolean hidden = ground != null && (Float.isNaN(it.elevation) || v.isHidden(it.px, it.py));
@@ -115,12 +140,7 @@ public class MarkerRenderer extends BucketRenderer {
                 continue;
             }
 
-            it.dy = sin * it.x + cos * it.y;
-
-            if (!it.visible) {
-                it.visible = true;
-                //changedVisible++;
-            }
+            show(it, sin, cos);
             numVisible++;
         }
 
@@ -170,6 +190,11 @@ public class MarkerRenderer extends BucketRenderer {
         buckets.prepare();
 
         compile();
+    }
+
+    private static void show(InternalItem it, float sin, float cos) {
+        it.dy = sin * it.x + cos * it.y;
+        it.visible = true;
     }
 
     protected void populate(int size) {

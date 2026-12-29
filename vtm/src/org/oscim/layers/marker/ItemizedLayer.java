@@ -24,11 +24,13 @@ package org.oscim.layers.marker;
 
 import org.oscim.backend.CanvasAdapter;
 import org.oscim.core.Box;
+import org.oscim.core.MercatorProjection;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.event.Gesture;
 import org.oscim.event.GestureListener;
 import org.oscim.event.MotionEvent;
+import org.oscim.map.Globe;
 import org.oscim.map.Map;
 import org.oscim.map.Viewport;
 
@@ -191,6 +193,7 @@ public class ItemizedLayer extends MarkerLayer implements GestureListener {
         Box box = mapPosition.getBBox(null, Tile.SIZE / 2);
         box.map2mercator();
         box.scale(1E6);
+        Globe globe = mapPosition.getGlobe();
 
         int nearest = -1;
         int inside = -1;
@@ -202,7 +205,11 @@ public class ItemizedLayer extends MarkerLayer implements GestureListener {
         for (int i = 0; i < size; i++) {
             MarkerInterface item = mItemList.get(i);
 
-            if (!box.contains(item.getPoint().longitudeE6,
+            if (globe != null) {
+                MercatorProjection.project(item.getPoint(), mTmpPoint);
+                if (!globe.isOnScreen(mTmpPoint.x, mTmpPoint.y, 1.3f))
+                    continue;
+            } else if (!box.contains(item.getPoint().longitudeE6,
                     item.getPoint().latitudeE6))
                 continue;
 

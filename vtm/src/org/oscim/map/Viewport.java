@@ -330,12 +330,12 @@ public class Viewport {
                 maxY = Math.max(maxY, p[1]);
             }
         /* all meridians meet there */
-        if (globe.isOnScreen(0, Globe.NORTH_POLE)) {
+        if (globe.isOnScreen(0, Globe.NORTH_POLE, 1)) {
             minX = -0.5;
             maxX = 0.5;
             minY = 0;
         }
-        if (globe.isOnScreen(0, Globe.SOUTH_POLE)) {
+        if (globe.isOnScreen(0, Globe.SOUTH_POLE, 1)) {
             minX = -0.5;
             maxX = 0.5;
             maxY = 1;
