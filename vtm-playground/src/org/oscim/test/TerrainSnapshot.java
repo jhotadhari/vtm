@@ -52,6 +52,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
@@ -112,6 +113,8 @@ public class TerrainSnapshot extends GdxMapApp {
     private static final boolean LABELS = !Boolean.getBoolean("nolabels");
     private static final boolean DEBUG_HEIGHT = Boolean.getBoolean("heights");
 
+    private static final boolean SLOW = Boolean.getBoolean("slow");
+    private volatile int mCalls;
     private static final boolean FLIGHT = Boolean.getBoolean("flight");
     private static final double FLIGHT_SECONDS = 15;
 
@@ -185,6 +188,13 @@ public class TerrainSnapshot extends GdxMapApp {
             mTerrain = new TerrainLayer(mMap, new ElevationSource() {
                 @Override
                 public double getElevation(double latitude, double longitude) {
+                    /* about 0.4 seconds per tile */
+                    if (SLOW && ++mCalls % 1000 == 0)
+                        try {
+                            Thread.sleep(100);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
                     double h = elevation.getElevation(latitude, longitude);
                     return ElevationAPI.isValid(h) ? h : Double.NaN;
                 }
@@ -292,8 +302,70 @@ public class TerrainSnapshot extends GdxMapApp {
         mMap.updateMap(true);
     }
 
+    /**
+     * Zooms in and out and saves the brightness of each frame in a coarse raster, to find tiles
+     * that flicker, and the frames themselves around the zoom levels.
+     */
+    private void zoom() {
+        long now = System.currentTimeMillis();
+        if (mFrames++ == 0) {
+            mShotStart = now;
+            try {
+                mRaster = new PrintWriter(new File(mOut, "zoom.csv"));
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }
+        /* the same step for each frame, however long it takes */
+        double t = now - mShotStart < 10000 ? -1 : mZoomFrames++ / 60.0;
+        /* two times from 13.4 to 15.6 and back, 5 seconds each way, with a rest at the end */
+        double phase = Math.max(0, Math.min(20, t)) / 5;
+        double part = phase % 2 < 1 ? phase % 2 : 2 - phase % 2;
+        MapPosition pos = new MapPosition(42.580, 1.465, Math.pow(2, 13.4 + 2.2 * part));
+        pos.setTilt(50);
+        mMap.setMapPosition(pos);
+        super.render();
+        if (t < 0)
+            return;
+        if (t > 23) {
+            mRaster.close();
+            Gdx.app.exit();
+            return;
+        }
+        int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
+        if (mPixels == null)
+            mPixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        mPixels.clear();
+        gl.readPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, mPixels);
+        int holes = 0;
+        StringBuilder cells = new StringBuilder();
+        for (int cy = 0; cy < 48; cy++)
+            for (int cx = 0; cx < 64; cx++) {
+                int sum = 0, n = 0;
+                for (int y = cy * h / 48; y < (cy + 1) * h / 48; y += 4)
+                    for (int x = cx * w / 64; x < (cx + 1) * w / 64; x += 4) {
+                        int i = (y * w + x) * 4;
+                        sum += (mPixels.get(i) & 0xff) + (mPixels.get(i + 1) & 0xff);
+                        n++;
+                        if (DEBUG_HEIGHT && (mPixels.get(i + 2) & 0xff) > 8)
+                            holes++;
+                    }
+                cells.append(',').append(sum / 2 / n);
+            }
+        mRaster.println(mFrames + "," + t + "," + pos.getZoom() + "," + holes * 16 + cells);
+        if (Boolean.getBoolean("frames") && t < 10)
+            save(w, h, new File(mOut, String.format("f%04d.png", mFrames)));
+    }
+
+    private PrintWriter mRaster;
+    private int mZoomFrames;
+
     @Override
     public void render() {
+        if (Boolean.getBoolean("zoom")) {
+            zoom();
+            return;
+        }
         if (Boolean.getBoolean("drag")) {
             drag();
             return;

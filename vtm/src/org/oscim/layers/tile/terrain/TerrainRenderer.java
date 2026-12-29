@@ -111,6 +111,10 @@ public class TerrainRenderer extends TileRenderer {
     private int mFrame;
     private int mTextureCount, mDrawnTextures;
 
+    /**
+     * Grids of tiles that are not loaded yet, by {@link #key}.
+     */
+    private final HashMap<Long, TerrainGrid> mProvisional = new HashMap<>();
     private TerrainGround mGround;
     private float mMin, mMax;
 
@@ -206,6 +210,8 @@ public class TerrainRenderer extends TileRenderer {
         if (!isReady())
             return;
 
+        updateProvisional();
+
         boolean found = false;
         int zoom = 0;
         float base = mGround == null ? 0 : mGround.base;
@@ -252,12 +258,34 @@ public class TerrainRenderer extends TileRenderer {
     }
 
     /**
-     * @return null while it is loading
+     * @return null if the tile is not visible, or if no ground at all is loaded yet
      */
-    private static TerrainGrid getGrid(MapTile tile) {
-        if (!tile.isVisible || !tile.state(MapTile.State.READY))
+    private TerrainGrid getGrid(MapTile tile) {
+        if (!tile.isVisible)
             return null;
-        return (TerrainGrid) tile.getData(TerrainLayer.class);
+        TerrainGrid grid = tile.state(MapTile.State.READY) ? (TerrainGrid) tile.getData(TerrainLayer.class) : null;
+        return grid != null ? grid : mProvisional.get(key(tile));
+    }
+
+    /**
+     * After a change of the zoom level all tiles are new. Without a replacement the ground would be
+     * missing until they are loaded.
+     */
+    private void updateProvisional() {
+        HashMap<Long, TerrainGrid> last = new HashMap<>(mProvisional);
+        mProvisional.clear();
+        if (mGround != null)
+            for (int i = 0; i < mDrawTiles.cnt; i++) {
+                MapTile tile = mDrawTiles.tiles[i];
+                if (!tile.isVisible || getGrid(tile) != null)
+                    continue;
+                TerrainGrid grid = last.remove(key(tile));
+                if (grid == null)
+                    grid = new TerrainGrid(tile.tileX, tile.tileY, tile.zoomLevel, mGround);
+                mProvisional.put(key(tile), grid);
+            }
+        for (TerrainGrid grid : last.values())
+            grid.dispose();
     }
 
     @Override

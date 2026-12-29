@@ -14,6 +14,7 @@ package org.oscim.layers.tile.terrain;
 
 import org.oscim.core.MercatorProjection;
 import org.oscim.layers.tile.MapTile;
+import org.oscim.map.Ground;
 import org.oscim.renderer.BufferObject;
 
 /**
@@ -48,6 +49,29 @@ public class TerrainGrid extends MapTile.TileData {
                 double lon = MercatorProjection.toLongitude(((long) tileX * CELLS + col) / cells);
                 double h = source.getElevation(lat, lon);
                 float height = Double.isNaN(h) ? 0 : (float) h;
+                heights[i] = height;
+                min = Math.min(min, height);
+                max = Math.max(max, height);
+            }
+        }
+    }
+
+    /**
+     * To be drawn until the elevation of this tile is loaded.
+     *
+     * @param last the ground that was drawn before
+     */
+    TerrainGrid(int tileX, int tileY, int zoomLevel, Ground last) {
+        double cells = (double) (1L << zoomLevel) * CELLS;
+        for (int row = 0, i = 0; row < POINTS; row++) {
+            double y = ((long) tileY * CELLS + row) / cells;
+            for (int col = 0; col < POINTS; col++, i++) {
+                double x = ((long) tileX * CELLS + col) / cells;
+                float height = last.getElevation(x, y);
+                if (Float.isNaN(height))
+                    height = last.getSurroundingElevation(x, y);
+                if (Float.isNaN(height))
+                    height = last.min;
                 heights[i] = height;
                 min = Math.min(min, height);
                 max = Math.max(max, height);
