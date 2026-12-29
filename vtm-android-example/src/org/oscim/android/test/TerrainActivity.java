@@ -13,6 +13,7 @@
 package org.oscim.android.test;
 
 import android.content.Intent;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.widget.Toast;
@@ -21,20 +22,28 @@ import org.mapsforge.map.android.graphics.AndroidGraphicFactory;
 import org.mapsforge.map.elevation.ElevationAPI;
 import org.mapsforge.map.layer.hills.AdaptiveClasyHillShading;
 import org.mapsforge.map.layer.hills.DemFolderFS;
+import org.oscim.android.canvas.AndroidBitmap;
+import org.oscim.android.tiling.source.mbtiles.MBTilesBitmapTileSource;
 import org.oscim.core.GeoPoint;
 import org.oscim.core.MapPosition;
 import org.oscim.core.Tile;
 import org.oscim.layers.GenericLayer;
 import org.oscim.layers.PathLayer;
+import org.oscim.layers.marker.ItemizedLayer;
+import org.oscim.layers.marker.MarkerInterface;
+import org.oscim.layers.marker.MarkerItem;
+import org.oscim.layers.marker.MarkerSymbol;
 import org.oscim.layers.tile.bitmap.BitmapTileLayer;
 import org.oscim.layers.tile.terrain.ElevationSource;
 import org.oscim.layers.tile.terrain.TerrainLayer;
 import org.oscim.layers.tile.terrain.TerrainRenderer;
+import org.oscim.layers.tile.vector.OsmTileLayer;
 import org.oscim.layers.tile.vector.VectorTileLayer;
 import org.oscim.layers.tile.vector.labeling.LabelLayer;
 import org.oscim.map.Viewport;
 import org.oscim.renderer.GLViewport;
 import org.oscim.renderer.LayerRenderer;
+import org.oscim.theme.ThemeLoader;
 import org.oscim.theme.internal.VtmThemes;
 import org.oscim.tiling.source.hills.HillshadingTileSource;
 import org.oscim.tiling.source.mapfile.MapFileTileSource;
@@ -57,6 +66,11 @@ import static org.oscim.backend.GLAdapter.gl;
  * <p>
  * Extras: "flat" (boolean) without terrain, "texture" (int) size of the textures, "flight" (boolean)
  * moves the map and logs the time per frame, "labels" (boolean) false for none.
+ * <p>
+ * With raster tiles of the whole world, zoom 1 to 8, in world.mbtiles in the external files folder of
+ * the app it becomes a globe when it is zoomed out. Extras: "globe" (boolean) false for none, "dive"
+ * (boolean) the flight goes from the globe to the mountains and back, "turn" (boolean) it turns the
+ * globe, "zoom", "lat", "lon", "tilt" (float) where to start.
  */
 public class TerrainActivity extends MapActivity {
 
@@ -84,12 +98,25 @@ public class TerrainActivity extends MapActivity {
             return;
         }
 
-        MapFileTileSource source = new MapFileTileSource();
+        File world = new File(getExternalFilesDir(null), "world.mbtiles");
+        boolean globe = world.exists() && intent.getBooleanExtra("globe", true);
+        /* the details of Andorra only from close by */
+        int minZoom = globe ? 10 : Viewport.MIN_ZOOM_LEVEL;
+        MapFileTileSource source = new MapFileTileSource(minZoom, Viewport.MAX_ZOOM_LEVEL);
         source.setMapFile(map.getAbsolutePath());
-        VectorTileLayer base = mMap.setBaseMap(source);
-        mMap.setTheme(VtmThemes.MOTORIDER);
+        VectorTileLayer base;
+        if (globe) {
+            mMap.setBaseMap(new BitmapTileLayer(mMap, new MBTilesBitmapTileSource(world.getAbsolutePath(), 17)));
+            base = new OsmTileLayer(mMap);
+            base.setTileSource(source);
+            base.setTheme(ThemeLoader.load(VtmThemes.MOTORIDER));
+            mMap.layers().add(base);
+        } else {
+            base = mMap.setBaseMap(source);
+            mMap.setTheme(VtmThemes.MOTORIDER);
+        }
 
-        HillshadingTileSource hillshading = new HillshadingTileSource(Viewport.MIN_ZOOM_LEVEL, Viewport.MAX_ZOOM_LEVEL,
+        HillshadingTileSource hillshading = new HillshadingTileSource(minZoom, Viewport.MAX_ZOOM_LEVEL,
                 hgt, new AdaptiveClasyHillShading(), 128, Color.BLACK, AndroidGraphicFactory.INSTANCE);
         mMap.layers().add(new BitmapTileLayer(mMap, hillshading, 150));
 
@@ -103,6 +130,9 @@ public class TerrainActivity extends MapActivity {
         if (intent.getBooleanExtra("labels", true))
             mMap.layers().add(new LabelLayer(mMap, base));
 
+        if (globe && intent.getBooleanExtra("labels", true))
+            addCities();
+
         if (!mFlat) {
             final ElevationAPI elevation = new ElevationAPI(hgt);
             TerrainLayer terrain = new TerrainLayer(mMap, new ElevationSource() {
@@ -111,7 +141,7 @@ public class TerrainActivity extends MapActivity {
                     double h = elevation.getElevation(latitude, longitude);
                     return ElevationAPI.isValid(h) ? h : Double.NaN;
                 }
-            });
+            }, globe);
             mTerrain = (TerrainRenderer) terrain.tileRenderer();
             mMap.layers().add(terrain);
         }
@@ -127,9 +157,38 @@ public class TerrainActivity extends MapActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        MapPosition pos = new MapPosition(42.580, 1.465, 1 << 14);
-        pos.setTilt(60);
+        Intent intent = getIntent();
+        MapPosition pos = new MapPosition(intent.getFloatExtra("lat", 42.580f), intent.getFloatExtra("lon", 1.465f),
+                Math.pow(2, intent.getFloatExtra("zoom", 14)));
+        pos.setTilt(intent.getFloatExtra("tilt", 60));
         mMap.setMapPosition(pos);
+    }
+
+    private void addCities() {
+        final String[] names = {"London", "Oslo", "Reykjavik", "Cairo", "Cape Town", "New York", "Rio", "Suva",
+                "Honolulu", "Tokyo", "Sydney", "Longyearbyen", "Alert", "McMurdo", "Dakar", "Moscow", "Delhi", "Quito"};
+        double[] positions = {51.51, -0.13, 59.91, 10.75, 64.15, -21.94, 30.04, 31.24, -33.92, 18.42, 40.71, -74.01,
+                -22.91, -43.17, -18.14, 178.44, 21.31, -157.86, 35.68, 139.69, -33.87, 151.21, 78.22, 15.65,
+                82.5, -62.35, -77.85, 166.67, 14.69, -17.45, 55.76, 37.62, 28.61, 77.21, -0.18, -78.47};
+        List<MarkerInterface> items = new ArrayList<>();
+        for (int i = 0; i < names.length; i++)
+            items.add(new MarkerItem(names[i], "", new GeoPoint(positions[2 * i], positions[2 * i + 1])));
+        MarkerSymbol symbol = new MarkerSymbol(new AndroidBitmap(BitmapFactory.decodeResource(getResources(),
+                R.drawable.marker_poi)), MarkerSymbol.HotspotPlace.BOTTOM_CENTER);
+        mMap.layers().add(new ItemizedLayer(mMap, items, symbol,
+                new ItemizedLayer.OnItemGestureListener<MarkerInterface>() {
+                    @Override
+                    public boolean onItemSingleTapUp(int index, MarkerInterface item) {
+                        System.out.println("TAPPED " + names[index]);
+                        Toast.makeText(TerrainActivity.this, names[index], Toast.LENGTH_SHORT).show();
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onItemLongPress(int index, MarkerInterface item) {
+                        return false;
+                    }
+                }));
     }
 
     private File copy(String name) throws IOException {
@@ -227,6 +286,17 @@ public class TerrainActivity extends MapActivity {
 
         private void move(double t) {
             double a = 2 * Math.PI * t;
+            if (getIntent().getBooleanExtra("dive", false)) {
+                double part = (1 - Math.cos(a)) / 2;
+                MapPosition pos = new MapPosition(42.580, 1.465, Math.pow(2, 2 + 12 * part));
+                pos.setTilt((float) (55 * part));
+                mMap.setMapPosition(pos);
+                return;
+            }
+            if (getIntent().getBooleanExtra("turn", false)) {
+                mMap.setMapPosition(new MapPosition(50 * Math.sin(a), 360 * t - 180, Math.pow(2, 3 + Math.sin(2 * a))));
+                return;
+            }
             MapPosition pos = new MapPosition(42.56 + 0.03 * Math.sin(a), 1.50 + 0.04 * Math.cos(a),
                     Math.pow(2, 14 + 0.9 * Math.sin(2 * a)));
             pos.setBearing((float) (60 * Math.sin(a)));
