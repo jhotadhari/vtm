@@ -164,7 +164,7 @@ public class MapRenderer {
 
         for (int i = 0, n = layers.length; i < n; i++) {
             LayerRenderer renderer = layers[i];
-            if (terrain != null && renderer != null && (renderer == terrain || renderer.isDraped()))
+            if (renderer instanceof TerrainRenderer || terrain != null && renderer != null && renderer.isDraped())
                 continue;
             if (renderer == null)
                 continue;
