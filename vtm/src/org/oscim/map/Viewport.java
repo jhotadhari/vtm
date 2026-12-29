@@ -91,6 +91,11 @@ public class Viewport {
      */
     private static final float GROUND_MARGIN = 100;
 
+    /**
+     * Distance to keep from the ground, as a part of the width of the view.
+     */
+    private static final float GROUND_CLEARANCE = 0.03f;
+
     private volatile Ground mGround;
 
     public static final float VIEW_DISTANCE = 3.0f;
@@ -316,7 +321,7 @@ public class Viewport {
     /**
      * Height of the ground in pixels relative to the center of the map, 0 on a flat map.
      */
-    private float getGroundHeight(double x, double y) {
+    public float getGroundHeight(double x, double y) {
         Ground ground = mGround;
         if (ground == null)
             return 0;
@@ -419,6 +424,47 @@ public class Viewport {
                 return true;
         }
         return false;
+    }
+
+    /**
+     * Whether the viewer and everything that is cut off in front of it are above the ground.
+     */
+    protected boolean isClearOfGround() {
+        Ground ground = mGround;
+        if (ground == null)
+            return true;
+
+        double size = mPos.scale * Tile.SIZE;
+        float pixelPerMeter = getPixelPerMeter();
+        /* the center may have moved since the ground was drawn */
+        float base = ground.getSurroundingElevation(mPos.x, mPos.y);
+        if (Float.isNaN(base))
+            base = ground.base;
+        float margin = mWidth * GROUND_CLEARANCE;
+
+        /* along the lower edge of the screen */
+        for (int i = -2; i <= 2; i++) {
+            mv[0] = i / 2f;
+            mv[1] = -1;
+            mv[2] = -1;
+            mUnprojMatrix.prj(mv);
+            double nx = mv[0], ny = mv[1], nz = mv[2];
+            mv[0] = i / 2f;
+            mv[1] = -1;
+            mv[2] = 1;
+            mUnprojMatrix.prj(mv);
+            /* from the viewer (0) to the near plane (1) */
+            double scale = VIEW_NEAR / (VIEW_FAR - VIEW_NEAR);
+            double dx = (mv[0] - nx) * scale, dy = (mv[1] - ny) * scale, dz = (mv[2] - nz) * scale;
+            for (int j = 0; j <= 4; j++) {
+                double t = j / 4.0 - 1;
+                float elevation = ground.getSurroundingElevation(mPos.x + (nx + t * dx) / size,
+                        mPos.y + (ny + t * dy) / size);
+                if ((elevation - base) * pixelPerMeter > nz + t * dz - margin)
+                    return false;
+            }
+        }
+        return true;
     }
 
     /**

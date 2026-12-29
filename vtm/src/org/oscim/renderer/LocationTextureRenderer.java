@@ -274,6 +274,8 @@ public class LocationTextureRenderer extends BucketRenderer {
             s.set(itx, ity, mBitmapArrow, mCallback.getRotation(), mBillboard);
         else
             s.set(itx, ity, mBitmapMarker, mBillboard);
+        if (v.getGround() != null)
+            s.elevation = v.getGround().getElevation(mLocation.x, mLocation.y);
         mSymbolLayer.pushSymbol(s);
 
         buckets.set(mSymbolLayer);
@@ -313,6 +315,7 @@ public class LocationTextureRenderer extends BucketRenderer {
         double tileScale = Tile.SIZE * v.pos.scale;
 
         v.mvp.setTransScale((float) (x * tileScale), (float) (y * tileScale), 1);
+        v.mvp.setValue(14, v.getGroundHeight(mIndicatorPosition.x, mIndicatorPosition.y));
         v.mvp.multiplyMM(v.viewproj, v.mvp);
         v.mvp.setAsUniform(hMatrixPosition);
 

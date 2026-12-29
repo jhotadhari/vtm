@@ -45,4 +45,15 @@ public abstract class Ground {
      * @return meters, or NaN where no ground is drawn
      */
     public abstract float getElevation(double x, double y);
+
+    /**
+     * Less exact, but also where no ground is drawn: around the viewer.
+     *
+     * @param x map position, 0 to 1
+     * @param y map position, 0 to 1
+     * @return meters, or NaN where it is not known
+     */
+    public float getSurroundingElevation(double x, double y) {
+        return getElevation(x, y);
+    }
 }

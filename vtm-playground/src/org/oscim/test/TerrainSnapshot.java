@@ -29,6 +29,7 @@ import org.oscim.core.MapPosition;
 import org.oscim.core.Point;
 import org.oscim.core.Tile;
 import org.oscim.gdx.GdxMapApp;
+import org.oscim.layers.LocationLayer;
 import org.oscim.layers.PathLayer;
 import org.oscim.layers.tile.bitmap.BitmapTileLayer;
 import org.oscim.layers.tile.terrain.ElevationSource;
@@ -41,6 +42,7 @@ import org.oscim.layers.marker.MarkerInterface;
 import org.oscim.layers.marker.MarkerItem;
 import org.oscim.layers.marker.MarkerSymbol;
 import org.oscim.map.Ground;
+import org.oscim.map.ViewController;
 import org.oscim.map.Viewport;
 import org.oscim.theme.internal.VtmThemes;
 import org.oscim.tiling.source.hills.HillshadingTileSource;
@@ -99,6 +101,11 @@ public class TerrainSnapshot extends GdxMapApp {
             new Shot("3-tilt60-z14.6-turned", 42.580, 1.465, 14.6, 70, 60),
             new Shot("4-tilt45-z12", 42.550, 1.520, 12, 0, 45),
             new Shot("5-tilt65-z15-summit", SUMMIT_LAT, SUMMIT_LON, 15, -45, 65),
+            new Shot("6-tilt65-z18-slope", 42.5880, 1.4490, 18, 160, 65),
+            /* where the ground behind the center is higher than the viewer */
+            new Shot("7-tilt65-z17-wall", 42.476, 1.474, 17, 0, 65),
+            new Shot("8-tilt65-z17-wall", 42.632, 1.682, 17, 0, 65),
+            new Shot("9-tilt60-z16-wall", 42.476, 1.474, 16, 0, 60),
     };
 
     private static final boolean TERRAIN = !Boolean.getBoolean("flat");
@@ -165,6 +172,10 @@ public class TerrainSnapshot extends GdxMapApp {
             for (GeoPoint p : track.getPoints())
                 markers.addItem(new MarkerItem("", "", p));
             mMap.layers().add(markers);
+
+            LocationLayer location = new LocationLayer(mMap);
+            location.setPosition(42.5810, 1.4590, 150);
+            mMap.layers().add(location);
         }
 
         if (TERRAIN) {
@@ -245,8 +256,48 @@ public class TerrainSnapshot extends GdxMapApp {
         mTimes.add((System.nanoTime() - start) / 1e6);
     }
 
+    /**
+     * Drags the map past a steep slope and prints how evenly the tilt follows.
+     */
+    private void drag() {
+        ViewController v = mMap.viewport();
+        long now = System.currentTimeMillis();
+        if (mFrames++ == 0) {
+            MapPosition pos = new MapPosition(42.490, 1.474, 1 << 17);
+            pos.setTilt(65);
+            mMap.setMapPosition(pos);
+            mShotStart = now;
+        }
+        super.render();
+        if (now - mShotStart < 8000) {
+            mStableSince = now;
+            return;
+        }
+        if (now - mShotStart > 33000) {
+            float min = 90, down = 0, up = 0;
+            for (int i = 1; i < mTimes.size(); i++) {
+                float tilt = mTimes.get(i).floatValue(), step = tilt - mTimes.get(i - 1).floatValue();
+                min = Math.min(min, tilt);
+                down = Math.min(down, step);
+                up = Math.max(up, step);
+            }
+            System.out.println("SHOT drag: " + mTimes.size() + " frames, lowest tilt " + min + ", last "
+                    + mTimes.get(mTimes.size() - 1) + ", largest step down " + down + ", up " + up);
+            Gdx.app.exit();
+            return;
+        }
+        mTimes.add((double) mMap.getMapPosition().getTilt());
+        v.moveMap(0, -(now - mStableSince) * 0.4f);
+        mStableSince = now;
+        mMap.updateMap(true);
+    }
+
     @Override
     public void render() {
+        if (Boolean.getBoolean("drag")) {
+            drag();
+            return;
+        }
         if (FLIGHT) {
             fly();
             return;
@@ -273,6 +324,7 @@ public class TerrainSnapshot extends GdxMapApp {
         if (!timeout && (now - mShotStart < MIN_MS || now - mStableSince < STABLE_MS))
             return;
 
+        System.out.println("SHOT   tilt " + mMap.getMapPosition().getTilt() + " of " + SHOTS[mShot].tilt);
         checkTaps(w, h);
         save(w, h, new File(mOut, SHOTS[mShot].name + ".png"));
         Runtime rt = Runtime.getRuntime();

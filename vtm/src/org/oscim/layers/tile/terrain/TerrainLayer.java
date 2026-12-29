@@ -37,7 +37,7 @@ public class TerrainLayer extends TileLayer {
         super(map, new TileManager(map, CACHE_LIMIT));
         mSource = source;
         mTileManager.setZoomLevel(MIN_ZOOM, map.viewport().getMaxZoomLevel());
-        setRenderer(new TerrainRenderer(map));
+        setRenderer(new TerrainRenderer(map, source));
         initLoader(getNumLoaders());
     }
 

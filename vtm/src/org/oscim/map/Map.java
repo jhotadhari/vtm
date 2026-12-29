@@ -451,6 +451,8 @@ public abstract class Map implements TaskQueue {
 
         mAnimator.updateAnimation();
 
+        boolean returning = mViewport.avoidGround();
+
         boolean changed = mViewport.getMapPosition(pos);
         boolean sizeChanged = mViewport.sizeChanged();
 
@@ -465,7 +467,11 @@ public abstract class Map implements TaskQueue {
 
         mAnimator.updateAnimation();
 
+        returning |= mViewport.avoidGround();
         mViewport.syncViewport();
+
+        if (returning)
+            updateMap(true);
     }
 
     public boolean handleGesture(Gesture g, MotionEvent e) {

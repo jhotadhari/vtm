@@ -98,6 +98,7 @@ public class TerrainRenderer extends TileRenderer {
     }
 
     private final Map mMap;
+    private final TerrainSurroundings mSurroundings;
     private final DrapeViewport mDrape = new DrapeViewport();
     private final HashMap<Long, Texture> mTextures = new HashMap<>();
     private final ArrayDeque<Integer> mFree = new ArrayDeque<>();
@@ -113,8 +114,9 @@ public class TerrainRenderer extends TileRenderer {
     private TerrainGround mGround;
     private float mMin, mMax;
 
-    TerrainRenderer(Map map) {
+    TerrainRenderer(Map map, ElevationSource source) {
         mMap = map;
+        mSurroundings = new TerrainSurroundings(map, source);
     }
 
     /**
@@ -231,7 +233,8 @@ public class TerrainRenderer extends TileRenderer {
 
         TerrainGround last = mGround;
         if (last == null || last.base != base || !last.hasGrids(zoom, grids))
-            mGround = new TerrainGround(zoom, grids, base, min, max);
+            mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings);
+        mSurroundings.update(zoom, v.pos.x, v.pos.y);
         v.setGround(mGround);
         mMap.viewport().setGround(mGround);
 

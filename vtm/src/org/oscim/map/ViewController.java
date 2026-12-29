@@ -37,6 +37,17 @@ public class ViewController extends Viewport {
 
     private final float[] mat = new float[16];
 
+    /**
+     * Degrees per second to return to the wished tilt when the ground permits it again.
+     */
+    private static final float TILT_SPEED = 30;
+
+    /**
+     * The tilt that was set. The actual one is less where the viewer would be below the ground.
+     */
+    private float mWishedTilt;
+    private long mTiltTime;
+
     public void setViewSize(int width, int height) {
         ThreadUtils.assertMainThread();
 
@@ -274,6 +285,7 @@ public class ViewController extends Viewport {
         ThreadUtils.assertMainThread();
 
         tilt = limitTilt(tilt);
+        mWishedTilt = tilt;
         if (tilt == mPos.tilt)
             return false;
 
@@ -287,6 +299,7 @@ public class ViewController extends Viewport {
 
         mPos.copy(mapPosition);
         limitPosition(mPos);
+        mWishedTilt = mPos.tilt;
 
         //    mPos.scale = clamp(mapPosition.scale, mMinScale, mMaxScale);
         //    mPos.x = mapPosition.x;
@@ -295,6 +308,53 @@ public class ViewController extends Viewport {
         //    mPos.bearing = mapPosition.bearing;
 
         updateMatrices();
+    }
+
+    /**
+     * Tilt less where the viewer would be below the ground, and return to the tilt that was set
+     * where there is enough space.
+     *
+     * @return true if it is still returning, and has to be called again for the next frame
+     */
+    synchronized boolean avoidGround() {
+        long now = System.currentTimeMillis();
+        float step = Math.min(now - mTiltTime, 50) * TILT_SPEED / 1000;
+        mTiltTime = now;
+
+        float last = mPos.tilt;
+        if (last == mWishedTilt && (last == 0 || isClearOfGround()))
+            return false;
+
+        float tilt = mWishedTilt;
+        if (!isClearAt(tilt)) {
+            float blocked = tilt;
+            do {
+                blocked = tilt;
+                tilt = Math.max(0, tilt - 4);
+            } while (tilt > 0 && !isClearAt(tilt));
+            /* as close as possible, for an even movement */
+            for (int i = 0; i < 8 && tilt > 0; i++) {
+                float mid = (tilt + blocked) / 2;
+                if (isClearAt(mid))
+                    tilt = mid;
+                else
+                    blocked = mid;
+            }
+        }
+        boolean returning = tilt > last + step;
+        if (returning)
+            tilt = isClearAt(last + step) ? last + step : isClearAt(last) ? last : tilt;
+        isClearAt(tilt);
+        return returning;
+    }
+
+    /**
+     * Sets the tilt.
+     */
+    private boolean isClearAt(float tilt) {
+        mPos.tilt = tilt;
+        updateMatrices();
+        return isClearOfGround();
     }
 
     private void updateMatrices() {

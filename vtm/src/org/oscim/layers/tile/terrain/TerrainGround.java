@@ -24,19 +24,27 @@ class TerrainGround extends Ground {
     private final int mZoom;
     private final double mTiles;
     private final HashMap<Long, TerrainGrid> mGrids;
+    private final TerrainSurroundings mSurroundings;
 
     /**
      * @param grids by {@link TerrainRenderer#key}, not changed any more
      */
-    TerrainGround(int zoom, HashMap<Long, TerrainGrid> grids, float base, float min, float max) {
+    TerrainGround(int zoom, HashMap<Long, TerrainGrid> grids, float base, float min, float max,
+                  TerrainSurroundings surroundings) {
         super(base, min, max, 1.0 / (1L << zoom) / TerrainGrid.CELLS);
         mZoom = zoom;
         mTiles = 1L << zoom;
         mGrids = grids;
+        mSurroundings = surroundings;
     }
 
     boolean hasGrids(int zoom, HashMap<Long, TerrainGrid> grids) {
         return zoom == mZoom && grids.equals(mGrids);
+    }
+
+    @Override
+    public float getSurroundingElevation(double x, double y) {
+        return mSurroundings.getElevation(x, y);
     }
 
     @Override

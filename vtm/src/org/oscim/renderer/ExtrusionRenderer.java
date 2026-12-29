@@ -188,6 +188,9 @@ public abstract class ExtrusionRenderer extends LayerRenderer {
 
     @Override
     public void render(GLViewport v) {
+        /* TODO extrusions start at height 0, they would float above or below the ground */
+        if (v.getGround() != null)
+            return;
 
         float[] currentColors = null;
         float currentAlpha = 0;

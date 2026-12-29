@@ -263,6 +263,7 @@ public class LocationRenderer extends LayerRenderer {
         double tileScale = Tile.SIZE * v.pos.scale;
 
         v.mvp.setTransScale((float) (x * tileScale), (float) (y * tileScale), 1);
+        v.mvp.setValue(14, v.getGroundHeight(mIndicatorPosition.x, mIndicatorPosition.y));
         v.mvp.multiplyMM(v.viewproj, v.mvp);
         v.mvp.setAsUniform(hMatrixPosition);
 
