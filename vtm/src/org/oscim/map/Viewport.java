@@ -86,6 +86,8 @@ public class Viewport {
      */
     protected float mHeight, mWidth;
 
+    private float mGroundMin, mGroundMax;
+
     public static final float VIEW_DISTANCE = 3.0f;
     public static final float VIEW_NEAR = 1;
     public static final float VIEW_FAR = 8;
@@ -219,14 +221,24 @@ public class Viewport {
      * @param add increase extents of box
      */
     public void getMapExtents(float[] box, float add) {
+        /* high ground is seen closer to the viewer, low ground farther away */
+        float near = 0, far = 0;
+        if (mGroundMin != 0 || mGroundMax != 0) {
+            double pixelPerMeter = 1 / MercatorProjection.groundResolution(mPos);
+            /* stay well below the camera */
+            float limit = mWidth * VIEW_DISTANCE / 2;
+            near = (float) Math.max(0, Math.min(limit, mGroundMax * pixelPerMeter));
+            far = (float) Math.min(0, Math.max(-limit, mGroundMin * pixelPerMeter));
+        }
+
         /* bottom-right */
-        unproject(1, -1, box, 0);
+        unproject(1, -1, near, box, 0);
         /* bottom-left */
-        unproject(-1, -1, box, 2);
+        unproject(-1, -1, near, box, 2);
         /* top-left */
-        unproject(-1, 1, box, 4);
+        unproject(-1, 1, far, box, 4);
         /* top-right */
-        unproject(1, 1, box, 6);
+        unproject(1, 1, far, box, 6);
 
         if (add == 0)
             return;
@@ -240,7 +252,23 @@ public class Viewport {
         }
     }
 
+    /**
+     * Set the lowest and highest ground in view, in meters relative to the ground at the center of
+     * the map. Both are 0 on a flat map.
+     */
+    public synchronized void setGroundRange(float min, float max) {
+        mGroundMin = min;
+        mGroundMax = max;
+    }
+
     protected synchronized void unproject(float x, float y, float[] coords, int position) {
+        unproject(x, y, 0, coords, position);
+    }
+
+    /**
+     * @param z height of the horizontal plane to hit, in pixels
+     */
+    private synchronized void unproject(float x, float y, float z, float[] coords, int position) {
         // Get point for near / opposite plane
         mv[0] = x;
         mv[1] = y;
@@ -248,7 +276,7 @@ public class Viewport {
         mUnprojMatrix.prj(mv);
         double nx = mv[0];
         double ny = mv[1];
-        double nz = mv[2];
+        double nz = mv[2] - z;
 
         // Get point for far plane
         mv[0] = x;
@@ -257,7 +285,7 @@ public class Viewport {
         mUnprojMatrix.prj(mv);
         double fx = mv[0];
         double fy = mv[1];
-        double fz = mv[2];
+        double fz = mv[2] - z;
 
         // Calc diffs
         double dx = fx - nx;
@@ -450,6 +478,8 @@ public class Viewport {
 
         mHeight = viewport.mHeight;
         mWidth = viewport.mWidth;
+        mGroundMin = viewport.mGroundMin;
+        mGroundMax = viewport.mGroundMax;
         mProjMatrix.copy(viewport.mProjMatrix);
         mProjMatrixUnscaled.copy(viewport.mProjMatrixUnscaled);
         mProjMatrixInverse.copy(viewport.mProjMatrixInverse);

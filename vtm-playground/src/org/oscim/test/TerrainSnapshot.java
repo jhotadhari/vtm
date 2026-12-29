@@ -1,0 +1,297 @@
+/*
+ * This program is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT ANY
+ * WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+ * PARTICULAR PURPOSE. See the GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License along with
+ * this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+package org.oscim.test;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
+import org.mapsforge.map.awt.graphics.AwtGraphicFactory;
+import org.mapsforge.map.elevation.ElevationAPI;
+import org.mapsforge.map.layer.hills.AdaptiveClasyHillShading;
+import org.mapsforge.map.layer.hills.DemFolderFS;
+import org.oscim.backend.GL;
+import org.oscim.backend.canvas.Color;
+import org.oscim.core.GeoPoint;
+import org.oscim.core.MapPosition;
+import org.oscim.core.Tile;
+import org.oscim.gdx.GdxMapApp;
+import org.oscim.layers.PathLayer;
+import org.oscim.layers.tile.bitmap.BitmapTileLayer;
+import org.oscim.layers.tile.terrain.ElevationSource;
+import org.oscim.layers.tile.terrain.TerrainLayer;
+import org.oscim.layers.tile.terrain.TerrainRenderer;
+import org.oscim.layers.tile.vector.VectorTileLayer;
+import org.oscim.layers.tile.vector.labeling.LabelLayer;
+import org.oscim.map.Viewport;
+import org.oscim.theme.internal.VtmThemes;
+import org.oscim.tiling.source.hills.HillshadingTileSource;
+import org.oscim.tiling.source.mapfile.MapFileTileSource;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.oscim.backend.GLAdapter.gl;
+
+/**
+ * Renders fixed map positions without user input, saves each as PNG when the picture has
+ * stopped changing, and exits.
+ * <p>
+ * Arguments: output folder, HGT folder, map file. The positions are made for Andorra (N42E001.hgt).
+ * With "-" instead of the output folder it stays open and can be used with mouse and keyboard.
+ */
+public class TerrainSnapshot extends GdxMapApp {
+
+    /**
+     * A picture is complete when it stays the same for this time.
+     */
+    private static final long STABLE_MS = Integer.getInteger("stable", 8000);
+    private static final long MIN_MS = 5000;
+    private static final long TIMEOUT_MS = 60000;
+
+    static final double SUMMIT_LAT = 42.5917, SUMMIT_LON = 1.4444;
+
+    private static class Shot {
+        final String name;
+        final double lat, lon, zoom;
+        final float bearing, tilt;
+
+        Shot(String name, double lat, double lon, double zoom, float bearing, float tilt) {
+            this.name = name;
+            this.lat = lat;
+            this.lon = lon;
+            this.zoom = zoom;
+            this.bearing = bearing;
+            this.tilt = tilt;
+        }
+    }
+
+    private static final Shot[] SHOTS = {
+            new Shot("1-top-z14", 42.580, 1.465, 14, 0, 0),
+            new Shot("2-tilt60-z14", 42.580, 1.465, 14, 0, 60),
+            new Shot("3-tilt60-z14.6-turned", 42.580, 1.465, 14.6, 70, 60),
+            new Shot("4-tilt45-z12", 42.550, 1.520, 12, 0, 45),
+            new Shot("5-tilt65-z15-summit", SUMMIT_LAT, SUMMIT_LON, 15, -45, 65),
+    };
+
+    private static final boolean TERRAIN = !Boolean.getBoolean("flat");
+    private static final boolean LABELS = Boolean.getBoolean("labels");
+    private static final boolean DEBUG_HEIGHT = Boolean.getBoolean("heights");
+
+    private static final boolean FLIGHT = Boolean.getBoolean("flight");
+    private static final double FLIGHT_SECONDS = 15;
+
+    private long mFlightStart;
+    private int mFlight;
+    private final List<Double> mTimes = new ArrayList<>();
+
+    private final File mOut, mHgt, mMapFile;
+    private TerrainLayer mTerrain;
+
+    private int mShot = -1;
+    private long mShotStart, mStableSince;
+    private int mFrames;
+    private int[] mReference;
+    private ByteBuffer mPixels;
+
+    private TerrainSnapshot(File out, File hgt, File mapFile) {
+        mOut = out;
+        mHgt = hgt;
+        mMapFile = mapFile;
+    }
+
+    @Override
+    public void createLayers() {
+        MapFileTileSource source = new MapFileTileSource();
+        source.setMapFile(mMapFile.getAbsolutePath());
+        VectorTileLayer base = mMap.setBaseMap(source);
+        mMap.setTheme(VtmThemes.MOTORIDER);
+
+        HillshadingTileSource hillshading = new HillshadingTileSource(Viewport.MIN_ZOOM_LEVEL, Viewport.MAX_ZOOM_LEVEL,
+                new DemFolderFS(mHgt), new AdaptiveClasyHillShading(), 128, Color.BLACK, AwtGraphicFactory.INSTANCE);
+        mMap.layers().add(new BitmapTileLayer(mMap, hillshading, 150));
+
+        PathLayer track = new PathLayer(mMap, Color.RED, 6);
+        track.setPoints(Arrays.asList(
+                new GeoPoint(42.5720, 1.4840), new GeoPoint(42.5765, 1.4760), new GeoPoint(42.5790, 1.4690),
+                new GeoPoint(42.5830, 1.4640), new GeoPoint(42.5850, 1.4560), new GeoPoint(42.5890, 1.4510),
+                new GeoPoint(SUMMIT_LAT, SUMMIT_LON)));
+        mMap.layers().add(track);
+
+        if (LABELS)
+            mMap.layers().add(new LabelLayer(mMap, base));
+
+        if (TERRAIN) {
+            final ElevationAPI elevation = new ElevationAPI(new DemFolderFS(mHgt));
+            TerrainRenderer.DEBUG_HEIGHT = DEBUG_HEIGHT;
+            TerrainRenderer.TEXTURE_SIZE = Integer.getInteger("texture", TerrainRenderer.TEXTURE_SIZE);
+            mTerrain = new TerrainLayer(mMap, new ElevationSource() {
+                @Override
+                public double getElevation(double latitude, double longitude) {
+                    double h = elevation.getElevation(latitude, longitude);
+                    return ElevationAPI.isValid(h) ? h : Double.NaN;
+                }
+            });
+            mMap.layers().add(mTerrain);
+        }
+
+        Gdx.graphics.setContinuousRendering(!interactive());
+        next();
+    }
+
+    private boolean interactive() {
+        return "-".equals(mOut.getPath());
+    }
+
+    private void next() {
+        if (interactive())
+            mShot = 0;
+        if (++mShot == SHOTS.length) {
+            Gdx.app.exit();
+            return;
+        }
+        Shot s = SHOTS[mShot];
+        MapPosition pos = new MapPosition(s.lat, s.lon, Math.pow(2, s.zoom));
+        pos.setBearing(s.bearing);
+        pos.setTilt(s.tilt);
+        mMap.setMapPosition(pos);
+        mShotStart = mStableSince = System.currentTimeMillis();
+        mFrames = 0;
+    }
+
+    /**
+     * Moves the map for some seconds, once to fill the caches and once more to measure.
+     */
+    private void fly() {
+        long now = System.nanoTime();
+        if (mFlightStart == 0) {
+            mFlightStart = now;
+            mTimes.clear();
+        }
+        double t = (now - mFlightStart) / 1e9 / FLIGHT_SECONDS;
+        if (t > 1) {
+            mFlightStart = 0;
+            if (++mFlight == 2) {
+                Collections.sort(mTimes);
+                double sum = 0;
+                for (double ms : mTimes)
+                    sum += ms;
+                int n = mTimes.size();
+                System.out.printf("SHOT flight: %d frames, mean %.1f ms, median %.1f, 95%% %.1f, 99%% %.1f, max %.1f%n",
+                        n, sum / n, mTimes.get(n / 2), mTimes.get(n * 95 / 100), mTimes.get(n * 99 / 100), mTimes.get(n - 1));
+                if (mTerrain != null)
+                    System.out.println("SHOT   textures " + ((TerrainRenderer) mTerrain.tileRenderer()).getTextureCount()
+                            + " of " + TerrainRenderer.TEXTURE_SIZE);
+                Gdx.app.exit();
+            }
+            return;
+        }
+        double a = 2 * Math.PI * t;
+        MapPosition pos = new MapPosition(42.56 + 0.03 * Math.sin(a), 1.50 + 0.04 * Math.cos(a),
+                Math.pow(2, 14 + 0.9 * Math.sin(2 * a)));
+        pos.setBearing((float) (60 * Math.sin(a)));
+        pos.setTilt(55);
+        mMap.setMapPosition(pos);
+
+        long start = System.nanoTime();
+        super.render();
+        gl.finish();
+        mTimes.add((System.nanoTime() - start) / 1e6);
+    }
+
+    @Override
+    public void render() {
+        if (FLIGHT) {
+            fly();
+            return;
+        }
+        super.render();
+        if (interactive() || mShot >= SHOTS.length)
+            return;
+
+        mFrames++;
+        int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
+        if (mPixels == null || mPixels.capacity() != w * h * 4)
+            mPixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        mPixels.clear();
+        gl.readPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, mPixels);
+        mPixels.clear();
+
+        long now = System.currentTimeMillis();
+        if (changedPixels() > w * h / 200) {
+            mReference = new int[w * h];
+            mPixels.asIntBuffer().get(mReference);
+            mStableSince = now;
+        }
+        boolean timeout = now - mShotStart > TIMEOUT_MS;
+        if (!timeout && (now - mShotStart < MIN_MS || now - mStableSince < STABLE_MS))
+            return;
+
+        save(w, h, new File(mOut, SHOTS[mShot].name + ".png"));
+        Runtime rt = Runtime.getRuntime();
+        System.out.println("SHOT " + SHOTS[mShot].name + (timeout ? " TIMEOUT, still changing" : " ok")
+                + " after " + (mStableSince - mShotStart) + " ms, " + (now - mShotStart) / mFrames + " ms/frame, heap "
+                + (rt.totalMemory() - rt.freeMemory() >> 20) + " MB");
+        if (mTerrain != null) {
+            TerrainRenderer r = (TerrainRenderer) mTerrain.tileRenderer();
+            System.out.println("SHOT   base " + r.getBase() + " m, " + r.getTextureCount() + " textures, drawn "
+                    + r.getDrawnTextures() + " times");
+        }
+        next();
+    }
+
+    /**
+     * Labels never come to rest completely, so a few pixels may differ.
+     */
+    private int changedPixels() {
+        IntBuffer pixels = mPixels.asIntBuffer();
+        if (mReference == null || mReference.length != pixels.capacity())
+            return Integer.MAX_VALUE;
+        int changed = 0;
+        for (int i = 0; i < mReference.length; i++)
+            if (mReference[i] != pixels.get(i))
+                changed++;
+        return changed;
+    }
+
+    private void save(int w, int h, File file) {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int i = ((h - 1 - y) * w + x) * 4;
+                img.setRGB(x, y, (mPixels.get(i) & 0xff) << 16 | (mPixels.get(i + 1) & 0xff) << 8
+                        | mPixels.get(i + 2) & 0xff);
+            }
+        try {
+            ImageIO.write(img, "png", file);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public static void main(String[] args) {
+        if (args.length != 3)
+            throw new IllegalArgumentException("expected: <output folder> <hgt folder> <map file>");
+        GdxMapApp.init();
+        Lwjgl3ApplicationConfiguration config = getConfig("TerrainSnapshot");
+        config.useVsync(!FLIGHT);
+        GdxMapApp.run(new TerrainSnapshot(new File(args[0]), new File(args[1]), new File(args[2])), config, Tile.SIZE);
+    }
+}

@@ -53,6 +53,11 @@ public class VectorTileRenderer extends TileRenderer {
     protected int mDrawSerial;
 
     @Override
+    public boolean isDraped() {
+        return true;
+    }
+
+    @Override
     public synchronized void render(GLViewport v) {
 
         /* discard depth projection from tilt, depth buffer
@@ -157,6 +162,17 @@ public class VectorTileRenderer extends TileRenderer {
 
         tile.lastDraw = mDrawSerial;
 
+        /* place tile relative to map position */
+        double tileScale = Tile.SIZE * v.pos.scale;
+        float x = (float) ((tile.x - v.pos.x) * tileScale);
+        float y = (float) ((tile.y - v.pos.y) * tileScale);
+
+        /* scale relative to zoom-level of this tile */
+        float scale = (float) (v.pos.scale / (1 << tile.zoomLevel));
+
+        if (v.isOutside(x, y, Tile.SIZE * scale))
+            return;
+
         /* use holder proxy when it is set */
         RenderBuckets buckets = (tile.holder == null)
                 ? tile.getBuckets()
@@ -166,14 +182,6 @@ public class VectorTileRenderer extends TileRenderer {
             //log.debug("{} no buckets!", tile);
             return;
         }
-
-        /* place tile relative to map position */
-        double tileScale = Tile.SIZE * v.pos.scale;
-        float x = (float) ((tile.x - v.pos.x) * tileScale);
-        float y = (float) ((tile.y - v.pos.y) * tileScale);
-
-        /* scale relative to zoom-level of this tile */
-        float scale = (float) (v.pos.scale / (1 << tile.zoomLevel));
 
         v.mvp.setTransScale(x, y, scale / COORD_SCALE);
         v.mvp.multiplyLhs(v.viewproj);

@@ -117,6 +117,18 @@ public class GLViewport extends Viewport {
         mvp.multiplyLhs(proj);
     }
 
+    /**
+     * Whether a square needs not be drawn. Only viewports that show a small part of what is loaded
+     * check this.
+     *
+     * @param x    left, in pixels relative to the center
+     * @param y    top, in pixels relative to the center
+     * @param size in pixels
+     */
+    public boolean isOutside(float x, float y, float size) {
+        return false;
+    }
+
     protected boolean changed;
 
     public boolean changed() {

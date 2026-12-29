@@ -230,6 +230,11 @@ public class PathLayer extends Layer implements GestureListener {
         private int mCurZ = -1;
 
         @Override
+        public boolean isDraped() {
+            return true;
+        }
+
+        @Override
         public synchronized void update(GLViewport v) {
             int tz = 1 << v.pos.zoomLevel;
             int tx = (int) (v.pos.x * tz);

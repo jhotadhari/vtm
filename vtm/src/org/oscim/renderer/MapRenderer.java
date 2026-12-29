@@ -21,6 +21,7 @@ package org.oscim.renderer;
 import org.oscim.backend.GL;
 import org.oscim.backend.GLAdapter;
 import org.oscim.backend.canvas.Color;
+import org.oscim.layers.tile.terrain.TerrainRenderer;
 import org.oscim.map.Map;
 import org.oscim.renderer.bucket.RenderBuckets;
 import org.oscim.renderer.bucket.TextureItem;
@@ -144,8 +145,27 @@ public class MapRenderer {
         /* update layers */
         LayerRenderer[] layers = mMap.layers().getLayerRenderer();
 
+        TerrainRenderer terrain = null;
+        for (LayerRenderer renderer : layers)
+            if (renderer instanceof TerrainRenderer)
+                terrain = (TerrainRenderer) renderer;
+
+        if (terrain != null) {
+            update(terrain);
+            /* draws the layers that lie on the ground */
+            for (LayerRenderer renderer : layers)
+                if (renderer != null && renderer != terrain && renderer.isDraped())
+                    update(renderer);
+            if (terrain.isReady())
+                terrain.render(mViewport, layers, mClearColor);
+            else
+                terrain = null;
+        }
+
         for (int i = 0, n = layers.length; i < n; i++) {
             LayerRenderer renderer = layers[i];
+            if (terrain != null && renderer != null && (renderer == terrain || renderer.isDraped()))
+                continue;
             if (renderer == null)
                 continue;
 
@@ -167,6 +187,25 @@ public class MapRenderer {
             BufferObject.checkBufferUsage(true);
             // FIXME also throw out some textures etc
         }
+    }
+
+    private void update(LayerRenderer renderer) {
+        if (!renderer.isInitialized) {
+            renderer.setup();
+            renderer.isInitialized = true;
+        }
+        renderer.update(mViewport);
+    }
+
+    /**
+     * @return whether {@link #animate()} was called since the start of the frame or the last reset
+     */
+    public static boolean isAnimating() {
+        return rerender;
+    }
+
+    public static void resetAnimate() {
+        rerender = false;
     }
 
     public void onSurfaceChanged(int width, int height) {

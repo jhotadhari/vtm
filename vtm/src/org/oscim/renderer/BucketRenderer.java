@@ -60,6 +60,8 @@ public class BucketRenderer extends LayerRenderer {
 
     protected boolean mInitialized;
 
+    private int mCompileSerial;
+
     /**
      * Default implementation:
      * Copy initial Viewport position and compile buckets.
@@ -145,6 +147,12 @@ public class BucketRenderer extends LayerRenderer {
     protected synchronized void compile() {
         boolean ok = buckets.compile(true);
         setReady(ok);
+        mCompileSerial++;
+    }
+
+    @Override
+    public int getContentStamp(Tile tile) {
+        return mCompileSerial;
     }
 
     /**

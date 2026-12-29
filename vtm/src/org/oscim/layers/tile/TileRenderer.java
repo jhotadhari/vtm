@@ -17,6 +17,7 @@
  */
 package org.oscim.layers.tile;
 
+import org.oscim.core.Tile;
 import org.oscim.layers.tile.MapTile.TileNode;
 import org.oscim.renderer.BufferObject;
 import org.oscim.renderer.GLViewport;
@@ -122,6 +123,33 @@ public abstract class TileRenderer extends LayerRenderer {
             BufferObject.checkBufferUsage(false);
         }
         setReady(true);
+    }
+
+    /**
+     * Depends on the loaded tiles that intersect the given one. While some are missing, their
+     * proxies count too.
+     */
+    @Override
+    public synchronized int getContentStamp(Tile tile) {
+        int stamp = Float.floatToIntBits(mLayerAlpha);
+        boolean missing = false;
+        MapTile[] tiles = mDrawTiles.tiles;
+        for (int i = 0; i < mDrawTiles.cnt; i++) {
+            MapTile t = tiles[i];
+            if (!t.isVisible)
+                continue;
+            int diff = t.zoomLevel - tile.zoomLevel;
+            boolean intersects = diff >= 0
+                    ? t.tileX >> diff == tile.tileX && t.tileY >> diff == tile.tileY
+                    : tile.tileX >> -diff == t.tileX && tile.tileY >> -diff == t.tileY;
+            if (!intersects)
+                continue;
+            if (t.state(READY))
+                stamp += 31 * System.identityHashCode(t) + 1;
+            else
+                missing = true;
+        }
+        return missing ? 31 * stamp + mUploadSerial : stamp;
     }
 
     public void clearTiles() {

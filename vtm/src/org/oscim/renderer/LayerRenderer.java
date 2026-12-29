@@ -16,6 +16,8 @@
  */
 package org.oscim.renderer;
 
+import org.oscim.core.Tile;
+
 public abstract class LayerRenderer {
 
     /**
@@ -39,6 +41,24 @@ public abstract class LayerRenderer {
 
     public boolean isReady() {
         return isReady;
+    }
+
+    /**
+     * Whether this is a flat part of the map that lies on the ground when there is terrain, see
+     * {@link org.oscim.layers.tile.terrain.TerrainLayer}. Then {@link #render} is called several
+     * times per frame, with viewports that show a part of the map from above. Everything else is
+     * drawn once, after the terrain.
+     */
+    public boolean isDraped() {
+        return false;
+    }
+
+    /**
+     * Changes when {@link #render} would draw something else in the given tile. Only for renderers
+     * that are {@link #isDraped() draped}.
+     */
+    public int getContentStamp(Tile tile) {
+        return 0;
     }
 
     /**
