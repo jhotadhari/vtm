@@ -267,6 +267,7 @@ public class TerrainSnapshot extends GdxMapApp {
                     return ElevationAPI.isValid(h) ? h : Double.NaN;
                 }
             }, WORLD != null);
+            mTerrain.setExaggeration(Float.parseFloat(System.getProperty("exaggeration", "1")));
             mMap.layers().add(mTerrain);
         }
 
@@ -507,8 +508,51 @@ public class TerrainSnapshot extends GdxMapApp {
             Gdx.app.exit();
     }
 
+    /**
+     * Switches the terrain off and on and frees its textures, like an app does. The first and the
+     * last two pictures must be the same.
+     */
+    private void toggle() {
+        if (mFrames++ == 0) {
+            MapPosition pos = new MapPosition(42.580, 1.465, 1 << 14);
+            pos.setTilt(60);
+            mMap.setMapPosition(pos);
+            mShotStart = System.currentTimeMillis();
+        }
+        super.render();
+        if (System.currentTimeMillis() - mShotStart < 15000)
+            return;
+        mShotStart = System.currentTimeMillis();
+        int w = Gdx.graphics.getBackBufferWidth(), h = Gdx.graphics.getBackBufferHeight();
+        mPixels = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+        gl.readPixels(0, 0, w, h, GL.RGBA, GL.UNSIGNED_BYTE, mPixels);
+        save(w, h, new File(mOut, "toggle" + mZoomFrames + ".png"));
+        TerrainRenderer r = (TerrainRenderer) mTerrain.tileRenderer();
+        System.out.println("SHOT toggle " + mZoomFrames + ": textures " + r.getTextureCount() + ", ground "
+                + (mMap.viewport().getGround() != null) + ", gl error " + gl.getError());
+        switch (mZoomFrames++) {
+            case 0:
+                mMap.layers().remove(mTerrain);
+                break;
+            case 1:
+                mMap.layers().add(mTerrain);
+                break;
+            case 2:
+                r.releaseTextures();
+                System.out.println("SHOT released: textures " + r.getTextureCount());
+                break;
+            default:
+                Gdx.app.exit();
+        }
+        mMap.updateMap(true);
+    }
+
     @Override
     public void render() {
+        if (Boolean.getBoolean("toggle")) {
+            toggle();
+            return;
+        }
         if (Boolean.getBoolean("turn")) {
             turn();
             return;
