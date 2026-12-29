@@ -30,6 +30,8 @@ import org.oscim.layers.tile.bitmap.BitmapTileLayer;
 import org.oscim.layers.tile.terrain.ElevationSource;
 import org.oscim.layers.tile.terrain.TerrainLayer;
 import org.oscim.layers.tile.terrain.TerrainRenderer;
+import org.oscim.layers.tile.vector.VectorTileLayer;
+import org.oscim.layers.tile.vector.labeling.LabelLayer;
 import org.oscim.map.Viewport;
 import org.oscim.renderer.GLViewport;
 import org.oscim.renderer.LayerRenderer;
@@ -54,7 +56,7 @@ import static org.oscim.backend.GLAdapter.gl;
  * terrain/N42E001.hgt.
  * <p>
  * Extras: "flat" (boolean) without terrain, "texture" (int) size of the textures, "flight" (boolean)
- * moves the map and logs the time per frame.
+ * moves the map and logs the time per frame, "labels" (boolean) false for none.
  */
 public class TerrainActivity extends MapActivity {
 
@@ -84,7 +86,7 @@ public class TerrainActivity extends MapActivity {
 
         MapFileTileSource source = new MapFileTileSource();
         source.setMapFile(map.getAbsolutePath());
-        mMap.setBaseMap(source);
+        VectorTileLayer base = mMap.setBaseMap(source);
         mMap.setTheme(VtmThemes.MOTORIDER);
 
         HillshadingTileSource hillshading = new HillshadingTileSource(Viewport.MIN_ZOOM_LEVEL, Viewport.MAX_ZOOM_LEVEL,
@@ -97,6 +99,9 @@ public class TerrainActivity extends MapActivity {
                 new GeoPoint(42.5830, 1.4640), new GeoPoint(42.5850, 1.4560), new GeoPoint(42.5890, 1.4510),
                 new GeoPoint(42.5917, 1.4444)));
         mMap.layers().add(track);
+
+        if (intent.getBooleanExtra("labels", true))
+            mMap.layers().add(new LabelLayer(mMap, base));
 
         if (!mFlat) {
             final ElevationAPI elevation = new ElevationAPI(hgt);
