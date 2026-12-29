@@ -206,6 +206,11 @@ public class VectorLayer extends AbstractVectorLayer<Drawable> implements Gestur
         /* reduce lines points min distance */
         mMinX = ((bbox.xmax - bbox.xmin) / mMap.getWidth());
         mMinY = ((bbox.ymax - bbox.ymin) / mMap.getHeight());
+        if (t.area != null) {
+            /* more than what is visible */
+            mMinX = mMinY = 360 / (Tile.SIZE * t.position.scale);
+            t.stamps = new ContentStamps(t.area);
+        }
 
         mConverter.setPosition(t.position.x, t.position.y, t.position.scale);
 
@@ -229,8 +234,40 @@ public class VectorLayer extends AbstractVectorLayer<Drawable> implements Gestur
 
                 draw(t, level, d, style);
                 lastStyle = style;
+
+                if (t.stamps != null)
+                    addStamp(t, d);
             }
         }
+    }
+
+    private void addStamp(Task t, Drawable d) {
+        Envelope e = d.getGeometry().getEnvelopeInternal();
+        if (e.isNull())
+            return;
+        Style style = d.getStyle();
+        /* in pixels, more than enough */
+        double margin = 4 + 2 * style.strokeWidth
+                * Math.max(1, Math.pow(style.strokeIncrease, Math.max(t.position.getZoom() - STROKE_MIN_ZOOM, 0)));
+        if (d.getGeometry() instanceof Puntal)
+            margin += UNSCALE_COORD * getRadius(style, t.position.scale * Tile.SIZE / UNSCALE_COORD, t.position.scale);
+        margin /= Tile.SIZE * (double) (1L << t.position.zoomLevel);
+        t.stamps.add(longitudeToX(e.getMinX()) - margin, latitudeToY(e.getMaxY()) - margin,
+                longitudeToX(e.getMaxX()) + margin, latitudeToY(e.getMinY()) + margin, getStamp(d));
+    }
+
+    /**
+     * Must change when the drawable looks different, otherwise it stays as it is on the ground.
+     */
+    protected int getStamp(Drawable d) {
+        Geometry g = d.getGeometry();
+        int stamp = 31 * System.identityHashCode(d.getStyle()) + d.getPriority();
+        /* single segments of long lines are often created again */
+        if (g instanceof LineString && g.getNumPoints() == 2) {
+            Coordinate a = ((LineString) g).getCoordinateN(0), b = ((LineString) g).getCoordinateN(1);
+            return 31 * (31 * stamp + a.hashCode()) + b.hashCode();
+        }
+        return 31 * stamp + System.identityHashCode(g);
     }
 
     protected void draw(Task task, int level, Drawable d, Style style) {
@@ -353,13 +390,7 @@ public class VectorLayer extends AbstractVectorLayer<Drawable> implements Gestur
         }
     }
 
-    protected void addCircle(GeometryBuffer g, MapPosition pos,
-                             double px, double py, Style style) {
-
-        double scale = pos.scale * Tile.SIZE / UNSCALE_COORD;
-        double x = (longitudeToX(px) - pos.x) * scale;
-        double y = (latitudeToY(py) - pos.y) * scale;
-
+    private static double getRadius(Style style, double scale, double mapScale) {
         /* TODO in the next line I was only able to interpolate a function
          * that makes up for the zoom level. The circle should not grow, it
          * should stickto the map. 0.01 / (1 << startLvl) makes it retain
@@ -369,8 +400,19 @@ public class VectorLayer extends AbstractVectorLayer<Drawable> implements Gestur
         /* Keep the circle's size constant in relation to the underlying map */
         double radius = style.buffer;
 
-        if (pos.scale > zoomScale)
+        if (mapScale > zoomScale)
             radius = (radius * 0.01) / zoomScale * (scale - zoomScale);
+        return radius;
+    }
+
+    protected void addCircle(GeometryBuffer g, MapPosition pos,
+                             double px, double py, Style style) {
+
+        double scale = pos.scale * Tile.SIZE / UNSCALE_COORD;
+        double x = (longitudeToX(px) - pos.x) * scale;
+        double y = (latitudeToY(py) - pos.y) * scale;
+
+        double radius = getRadius(style, scale, pos.scale);
 
         int quality = (int) (Math.sqrt(radius) * 8);
         quality = FastMath.clamp(quality, 4, 32);

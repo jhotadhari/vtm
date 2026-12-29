@@ -56,6 +56,8 @@ public abstract class LayerRenderer {
     /**
      * Changes when {@link #render} would draw something else in the given tile. Only for renderers
      * that are {@link #isDraped() draped}.
+     *
+     * @return 0 when it draws nothing there
      */
     public int getContentStamp(Tile tile) {
         return 0;

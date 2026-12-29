@@ -356,8 +356,11 @@ public class TerrainRenderer extends TileRenderer {
 
             long stamp = 1;
             for (LayerRenderer layer : layers)
-                if (layer != null && layer.isDraped() && layer.isReady())
-                    stamp = 31 * stamp + 31L * System.identityHashCode(layer) + layer.getContentStamp(tile);
+                if (layer != null && layer.isDraped() && layer.isReady()) {
+                    int content = layer.getContentStamp(tile);
+                    if (content != 0)
+                        stamp = 31 * stamp + 31L * System.identityHashCode(layer) + content;
+                }
 
             if (!create && t.complete && t.stamp == stamp) {
                 /* while a globe is turned, it varies a little */

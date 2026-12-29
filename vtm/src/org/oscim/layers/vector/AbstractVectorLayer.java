@@ -21,6 +21,7 @@ package org.oscim.layers.vector;
 import org.oscim.core.Box;
 import org.oscim.core.GeometryBuffer;
 import org.oscim.core.MapPosition;
+import org.oscim.core.Tile;
 import org.oscim.event.Event;
 import org.oscim.layers.Layer;
 import org.oscim.map.Map;
@@ -48,6 +49,11 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
 
     protected boolean mUpdate = true;
 
+    /**
+     * What was prepared last when the map has a {@link org.oscim.map.Ground}, null on a flat map.
+     */
+    private volatile Prepared mPrepared;
+
     public AbstractVectorLayer(Map map) {
         super(map);
         mWorker = new Worker(mMap);
@@ -66,7 +72,7 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
         if (mUpdate) {
             mUpdate = false;
             mWorker.submit(0);
-        } else if (e == Map.POSITION_EVENT || e == Map.CLEAR_EVENT) {
+        } else if (e == Map.CLEAR_EVENT || e == Map.POSITION_EVENT && !isPrepared(pos)) {
             /* throttle worker */
             mWorker.submit(mUpdateDelay);
         }
@@ -76,11 +82,86 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
         mWorker.submit(0);
     }
 
+    /**
+     * On the ground, the layer is drawn into the textures of tiles. These are kept as long as the
+     * content doesn't change, so it is prepared for more than the visible part, and not for each
+     * position of the map.
+     */
+    private boolean isPrepared(MapPosition pos) {
+        Prepared p = mPrepared;
+        if (p == null || mMap.viewport().getGround() == null)
+            return false;
+        if (p.zoomLevel != pos.zoomLevel || Math.abs(pos.scale / p.scale - 1) > 0.25)
+            return false;
+        Box view = mMap.viewport().getBBox(null, 0);
+        toWorld(view);
+        return view.inside(p.area) || p.isSimilar(view);
+    }
+
+    private static class Prepared {
+        final int zoomLevel;
+        final double scale;
+        final Box view, area;
+
+        /**
+         * @param view the visible part of the map
+         */
+        Prepared(MapPosition pos, Box view) {
+            zoomLevel = pos.zoomLevel;
+            scale = pos.scale;
+            this.view = view;
+            area = new Box(view);
+            double w = view.getWidth() / 2, h = view.getHeight() / 2;
+            area.xmin -= w;
+            area.xmax += w;
+            area.ymin -= h;
+            area.ymax += h;
+            toWorld(area);
+            /* everything outside is clipped */
+            double max = (MAX_CLIP - 1) * UNSCALE_COORD / (Tile.SIZE * pos.scale);
+            area.xmin = Math.max(area.xmin, pos.x - max);
+            area.xmax = Math.min(area.xmax, pos.x + max);
+            area.ymin = Math.max(area.ymin, pos.y - max);
+            area.ymax = Math.min(area.ymax, pos.y + max);
+        }
+
+        /**
+         * When more is visible than can be prepared, the map has to move a bit before it is worth
+         * trying again.
+         */
+        boolean isSimilar(Box other) {
+            double w = view.getWidth() / 10, h = view.getHeight() / 10;
+            return Math.abs(other.xmin - view.xmin) < w && Math.abs(other.xmax - view.xmax) < w
+                    && Math.abs(other.ymin - view.ymin) < h && Math.abs(other.ymax - view.ymax) < h;
+        }
+    }
+
+    /**
+     * Across the date line, everything between the ends of the map is needed.
+     */
+    private static void toWorld(Box box) {
+        if (box.xmin < 0 || box.xmax > 1) {
+            box.xmin = 0;
+            box.xmax = 1;
+        }
+        box.ymin = Math.max(0, box.ymin);
+        box.ymax = Math.min(1, box.ymax);
+    }
+
     protected abstract void processFeatures(Task t, Box b);
 
     protected static class Task {
         public final RenderBuckets buckets = new RenderBuckets();
         public final MapPosition position = new MapPosition();
+        /**
+         * The part of the map to prepare in Mercator coordinates, null on a flat map.
+         */
+        public Box area;
+        /**
+         * To be set by {@link #processFeatures} when {@link #area} is set. Without it, all visible
+         * tiles are drawn again after each call.
+         */
+        public ContentStamps stamps;
     }
 
     protected class Worker extends SimpleWorker<Task> {
@@ -96,6 +177,7 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
         public void cleanup(Task t) {
             if (t.buckets != null)
                 t.buckets.clear();
+            t.stamps = null;
         }
 
         /**
@@ -113,6 +195,16 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
                 //v.getMapExtents(box, 0);
                 v.getMapPosition(t.position);
             }
+
+            t.area = null;
+            if (mMap.viewport().getGround() != null) {
+                toWorld(bbox);
+                Prepared p = new Prepared(t.position, bbox);
+                bbox = new Box(p.area);
+                t.area = p.area;
+                mPrepared = p;
+            } else
+                mPrepared = null;
 
             /* Hmm what is this for? */
             //    double scale = t.position.scale * Tile.SIZE;
@@ -161,6 +253,7 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
 
     public class Renderer extends BucketRenderer {
         MapPosition mTmpPos = new MapPosition();
+        private ContentStamps mStamps;
 
         public Renderer() {
             mFlipOnDateLine = true;
@@ -178,8 +271,21 @@ public abstract class AbstractVectorLayer<T> extends Layer implements UpdateList
             mMapPosition.setScale(mMapPosition.scale / UNSCALE_COORD);
 
             buckets.setFrom(t.buckets);
+            mStamps = t.stamps;
+            /* a tile of the ground is always between both ends of the map, as is the content */
+            mFlipOnDateLine = t.area == null;
 
             compile();
+        }
+
+        @Override
+        public boolean isDraped() {
+            return true;
+        }
+
+        @Override
+        public int getContentStamp(Tile tile) {
+            return mStamps == null ? super.getContentStamp(tile) : mStamps.get(tile);
         }
     }
 }
