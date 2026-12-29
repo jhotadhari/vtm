@@ -72,6 +72,11 @@ public class TerrainRenderer extends TileRenderer {
     public static int SPACE_COLOR = 0xff0b1026;
 
     /**
+     * Textures that are kept for other tiles.
+     */
+    private static final int MAX_FREE = 16;
+
+    /**
      * The border is repeated lower, to hide gaps between tiles. At the ends of the world it reaches to
      * the poles instead.
      */
@@ -514,6 +519,15 @@ public class TerrainRenderer extends TileRenderer {
                 it.remove();
             }
         }
+        if (mFree.size() <= MAX_FREE)
+            return;
+        int[] ids = new int[mFree.size() - MAX_FREE];
+        for (int i = 0; i < ids.length; i++)
+            ids[i] = mFree.pop();
+        /* the state must not remember a deleted id */
+        GLState.bindTex2D(GLState.DISABLED);
+        GLUtils.glDeleteTextures(ids.length, ids);
+        mTextureCount -= ids.length;
     }
 
     private static long key(Tile tile) {
