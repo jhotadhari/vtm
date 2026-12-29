@@ -69,6 +69,8 @@ import static org.oscim.backend.GLAdapter.gl;
  * <p>
  * Arguments: output folder, HGT folder, map file. The positions are made for Andorra (N42E001.hgt).
  * With "-" instead of the output folder it stays open and can be used with mouse and keyboard.
+ * <p>
+ * With -Dworld=&lt;MBTiles file with zoom 1 to 8&gt; it shows raster tiles and becomes a globe.
  */
 public class TerrainSnapshot extends GdxMapApp {
 
@@ -96,7 +98,30 @@ public class TerrainSnapshot extends GdxMapApp {
         }
     }
 
-    private static final Shot[] SHOTS = {
+    private static final String WORLD = System.getProperty("world");
+
+    private static final Shot[] GLOBE_SHOTS = {
+            new Shot("g01-z2", 20, 10, 2, 0, 0),
+            new Shot("g02-z2-andorra", 42.5, 1.5, 2, 0, 0),
+            new Shot("g03-z2-north", 80, 10, 2, 0, 0),
+            new Shot("g04-z2-south", -80, 10, 2, 0, 0),
+            new Shot("g05-z3-date-line", 0, 179.5, 3, 0, 0),
+            new Shot("g06-z3-tilt60", 42.5, 1.5, 3, 30, 60),
+            new Shot("g07-z4.5-tilt65", 42.5, 1.5, 4.5, 0, 65),
+            /* the change to the flat map, for the latitude of Andorra */
+            new Shot("g08-z4.5", 42.5, 1.5, 4.5, 0, 0),
+            new Shot("g09-z5.1", 42.5, 1.5, 5.1, 0, 0),
+            new Shot("g10-z5.1-tilt65", 42.5, 1.5, 5.1, 0, 65),
+            new Shot("g11-z5.6", 42.5, 1.5, 5.6, 0, 0),
+            new Shot("g12-z5.6-tilt65", 42.5, 1.5, 5.6, 0, 65),
+            new Shot("g13-z6-date-line", -17, 179.9, 6, 0, 0),
+            new Shot("g14-z10-tilt60", 42.55, 1.5, 10, 0, 60),
+            new Shot("g15-z13-tilt60", SUMMIT_LAT, SUMMIT_LON, 13, 0, 60),
+    };
+
+    private static final String ONLY = System.getProperty("only", "");
+
+    private static final Shot[] SHOTS = WORLD != null ? GLOBE_SHOTS : new Shot[]{
             new Shot("1-top-z14", 42.580, 1.465, 14, 0, 0),
             new Shot("2-tilt60-z14", 42.580, 1.465, 14, 0, 60),
             new Shot("3-tilt60-z14.6-turned", 42.580, 1.465, 14.6, 70, 60),
@@ -146,10 +171,15 @@ public class TerrainSnapshot extends GdxMapApp {
 
     @Override
     public void createLayers() {
-        MapFileTileSource source = new MapFileTileSource();
-        source.setMapFile(mMapFile.getAbsolutePath());
-        VectorTileLayer base = mMap.setBaseMap(source);
-        mMap.setTheme(VtmThemes.MOTORIDER);
+        VectorTileLayer base = null;
+        if (WORLD != null) {
+            mMap.setBaseMap(new BitmapTileLayer(mMap, new MbtilesTileSource(new File(WORLD), 1, 8)));
+        } else {
+            MapFileTileSource source = new MapFileTileSource();
+            source.setMapFile(mMapFile.getAbsolutePath());
+            base = mMap.setBaseMap(source);
+            mMap.setTheme(VtmThemes.MOTORIDER);
+        }
 
         HillshadingTileSource hillshading = new HillshadingTileSource(Viewport.MIN_ZOOM_LEVEL, Viewport.MAX_ZOOM_LEVEL,
                 new DemFolderFS(mHgt), new AdaptiveClasyHillShading(), 128, Color.BLACK, AwtGraphicFactory.INSTANCE);
@@ -162,7 +192,7 @@ public class TerrainSnapshot extends GdxMapApp {
                 new GeoPoint(SUMMIT_LAT, SUMMIT_LON)));
         mMap.layers().add(track);
 
-        if (LABELS)
+        if (LABELS && base != null)
             mMap.layers().add(new LabelLayer(mMap, base));
 
         if (LABELS) {
@@ -198,7 +228,7 @@ public class TerrainSnapshot extends GdxMapApp {
                     double h = elevation.getElevation(latitude, longitude);
                     return ElevationAPI.isValid(h) ? h : Double.NaN;
                 }
-            });
+            }, WORLD != null);
             mMap.layers().add(mTerrain);
         }
 
@@ -218,6 +248,10 @@ public class TerrainSnapshot extends GdxMapApp {
             return;
         }
         Shot s = SHOTS[mShot];
+        if (!interactive() && !s.name.matches(ONLY + ".*")) {
+            next();
+            return;
+        }
         MapPosition pos = new MapPosition(s.lat, s.lon, Math.pow(2, s.zoom));
         pos.setBearing(s.bearing);
         pos.setTilt(s.tilt);
@@ -318,11 +352,11 @@ public class TerrainSnapshot extends GdxMapApp {
         }
         /* the same step for each frame, however long it takes */
         double t = now - mShotStart < 10000 ? -1 : mZoomFrames++ / 60.0;
-        /* two times from 13.4 to 15.6 and back, 5 seconds each way, with a rest at the end */
+        /* two times in and out, 5 seconds each way, with a rest at the end */
         double phase = Math.max(0, Math.min(20, t)) / 5;
         double part = phase % 2 < 1 ? phase % 2 : 2 - phase % 2;
-        MapPosition pos = new MapPosition(42.580, 1.465, Math.pow(2, 13.4 + 2.2 * part));
-        pos.setTilt(50);
+        MapPosition pos = new MapPosition(42.580, 1.465, Math.pow(2, ZOOM_FROM + (ZOOM_TO - ZOOM_FROM) * part));
+        pos.setTilt(Integer.getInteger("tilt", 50));
         mMap.setMapPosition(pos);
         super.render();
         if (t < 0)
@@ -357,11 +391,41 @@ public class TerrainSnapshot extends GdxMapApp {
             save(w, h, new File(mOut, String.format("f%04d.png", mFrames)));
     }
 
+    private static final double ZOOM_FROM = Double.parseDouble(System.getProperty("from", "13.4"));
+    private static final double ZOOM_TO = Double.parseDouble(System.getProperty("to", "15.6"));
+
     private PrintWriter mRaster;
     private int mZoomFrames;
 
+    /**
+     * Drags the globe from the equator to the north and back and prints whether it keeps its size.
+     */
+    private void turn() {
+        super.render();
+        ViewController v = mMap.viewport();
+        if (mFrames++ < 60) {
+            mMap.setMapPosition(new MapPosition(0, 0, Math.pow(2, 3.5)));
+            return;
+        }
+        int step = mFrames - 61;
+        if (step < 400)
+            v.moveMap(0, step < 200 ? 10 : -10);
+        mMap.updateMap(true);
+        MapPosition pos = mMap.getMapPosition();
+        if (step % 50 == 0)
+            System.out.println("SHOT turn " + step + ": latitude " + pos.getLatitude() + ", zoom " + pos.getZoom()
+                    + ", radius " + (v.getGlobe() == null ? "flat" : v.getGlobe().radius)
+                    + ", textures drawn " + ((TerrainRenderer) mTerrain.tileRenderer()).getDrawnTextures());
+        if (step == 400)
+            Gdx.app.exit();
+    }
+
     @Override
     public void render() {
+        if (Boolean.getBoolean("turn")) {
+            turn();
+            return;
+        }
         if (Boolean.getBoolean("zoom")) {
             zoom();
             return;
@@ -433,11 +497,18 @@ public class TerrainSnapshot extends GdxMapApp {
         int count = 0, off = 0, wrongHeight = 0;
         for (int y = 20; y < h; y += 20)
             for (int x = 20; x < w; x += 20) {
+                /* beside the globe */
+                int pixel = ((h - 1 - y) * w + x) * 4;
+                if (WORLD != null && (mPixels.get(pixel) & 0xff) == 0x0b && (mPixels.get(pixel + 1) & 0xff) == 0x10)
+                    continue;
                 mMap.viewport().fromScreenPoint(x, y, map);
                 mMap.viewport().toScreenPoint(map.x, map.y, false, screen);
                 count++;
-                if (Math.hypot(screen.x - x, screen.y - y) > 2)
+                if (Math.hypot(screen.x - x, screen.y - y) > 2) {
                     off++;
+                    if (Boolean.getBoolean("printtaps"))
+                        System.out.println("TAP " + x + " " + y + " -> " + map.x + " " + map.y + " -> " + screen.x + " " + screen.y);
+                }
                 Ground ground = mMap.viewport().getGround();
                 if (DEBUG_HEIGHT && ground != null) {
                     int i = ((h - 1 - y) * w + x) * 4;

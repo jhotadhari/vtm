@@ -32,11 +32,23 @@ public abstract class Ground {
      */
     public final double resolution;
 
-    protected Ground(float base, float min, float max, double resolution) {
+    /**
+     * Whether the map becomes a globe when it is zoomed out.
+     */
+    public final boolean globe;
+
+    /**
+     * At this zoom the ground is still even, one zoom level later it has its full height. At lower
+     * zooms mountains would hardly be visible.
+     */
+    public static final int MIN_ZOOM = 9;
+
+    protected Ground(float base, float min, float max, double resolution, boolean globe) {
         this.base = base;
         this.min = min;
         this.max = max;
         this.resolution = resolution;
+        this.globe = globe;
     }
 
     /**

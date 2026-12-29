@@ -30,8 +30,8 @@ class TerrainGround extends Ground {
      * @param grids by {@link TerrainRenderer#key}, not changed any more
      */
     TerrainGround(int zoom, HashMap<Long, TerrainGrid> grids, float base, float min, float max,
-                  TerrainSurroundings surroundings) {
-        super(base, min, max, 1.0 / (1L << zoom) / TerrainGrid.CELLS);
+                  TerrainSurroundings surroundings, boolean globe) {
+        super(base, min, max, 1.0 / (1L << zoom) / TerrainGrid.CELLS, globe);
         mZoom = zoom;
         mTiles = 1L << zoom;
         mGrids = grids;
@@ -49,6 +49,8 @@ class TerrainGround extends Ground {
 
     @Override
     public float getElevation(double x, double y) {
+        /* across the date line */
+        x -= Math.floor(x);
         double tx = x * mTiles, ty = y * mTiles;
         int tileX = (int) Math.floor(tx), tileY = (int) Math.floor(ty);
         TerrainGrid grid = mGrids.get(TerrainRenderer.key(mZoom, tileX, tileY));

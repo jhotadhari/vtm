@@ -24,10 +24,12 @@ import org.oscim.event.Event;
 import org.oscim.event.EventDispatcher;
 import org.oscim.event.EventListener;
 import org.oscim.layers.tile.MapTile.TileNode;
+import org.oscim.map.Globe;
 import org.oscim.map.Map;
 import org.oscim.map.Viewport;
 import org.oscim.renderer.BufferObject;
 import org.oscim.tiling.QueryResult;
+import org.oscim.utils.FastMath;
 import org.oscim.utils.ScanBox;
 import org.oscim.utils.quadtree.TileIndex;
 
@@ -72,6 +74,11 @@ public class TileManager {
      */
     private static final int CACHE_THRESHOLD = 25;
     private static final int CACHE_CLEAR_THRESHOLD = 10;
+
+    /**
+     * Tiles of a globe are loaded a bit beyond the border of the screen.
+     */
+    private static final float GLOBE_MARGIN = 1.3f;
 
     private final Map mMap;
     private final Viewport mViewport;
@@ -283,8 +290,12 @@ public class TileManager {
          * jobs come in. */
         jobQueue.clear();
 
-        if (pos.zoomLevel < mMinZoom) {
-            if (mCurrentTiles.cnt > 0 && pos.zoomLevel < mMinZoom - 4) {
+        Globe globe = mViewport.getGlobe();
+        double scale = globe == null ? pos.scale : mViewport.getDetailScale();
+        int zoomLevel = globe == null ? pos.zoomLevel : FastMath.log2((int) scale);
+
+        if (zoomLevel < mMinZoom) {
+            if (mCurrentTiles.cnt > 0 && zoomLevel < mMinZoom - 4) {
                 synchronized (mTilelock) {
                     mCurrentTiles.releaseTiles();
                 }
@@ -292,13 +303,13 @@ public class TileManager {
             return false;
         }
 
-        int tileZoom = clamp(pos.zoomLevel, mMinZoom, mMaxZoom);
+        int tileZoom = clamp(zoomLevel, mMinZoom, mMaxZoom);
 
         if (mZoomTable == null) {
             /* greater 1 when zoomed in further than
              * tile zoomlevel, so [1..2] while whithin
              * min/maxZoom */
-            double scaleDiv = pos.scale / (1 << tileZoom);
+            double scaleDiv = scale / (1 << tileZoom);
             mLoadParent = scaleDiv < 1.5;
 
             int zoomDiff = tileZoom - mPrevZoomlevel;
@@ -332,7 +343,8 @@ public class TileManager {
         }
         mPrevZoomlevel = tileZoom;
 
-        mViewport.getMapExtents(mMapPlane, Tile.SIZE / 2);
+        if (globe == null)
+            mViewport.getMapExtents(mMapPlane, Tile.SIZE / 2);
 
         /* scan visible tiles. callback function calls 'addTile'
          * which updates mNewTiles */
@@ -344,11 +356,11 @@ public class TileManager {
             if (i > 0 && zoom == mZoomLimits.get(i - 1))
                 continue;
             if (tileZoom > zoom)
-                mScanBox.scan(pos.x, pos.y, pos.scale, zoom, mMapPlane);
+                scan(pos, globe, zoom);
         }
 
         // Retrieve regular tiles at tile zoom
-        mScanBox.scan(pos.x, pos.y, pos.scale, tileZoom, mMapPlane);
+        scan(pos, globe, tileZoom);
 
         MapTile[] newTiles = mNewTiles.tiles;
         int newCnt = mNewTiles.cnt;
@@ -719,51 +731,80 @@ public class TileManager {
         }
     }
 
+    private void scan(MapPosition pos, Globe globe, int zoom) {
+        if (globe == null) {
+            mScanBox.scan(pos.x, pos.y, pos.scale, zoom, mMapPlane);
+            return;
+        }
+        int start = Math.min(zoom, Globe.CHECK_ZOOM);
+        for (int y = 0; y < 1 << start; y++)
+            for (int x = 0; x < 1 << start; x++)
+                scanGlobe(globe, x, y, start, zoom);
+    }
+
+    /**
+     * Add all tiles of a zoom level that are within the given tile and visible.
+     */
+    private void scanGlobe(Globe globe, int x, int y, int zoom, int tileZoom) {
+        if (globe.isOutside(x, y, zoom, GLOBE_MARGIN))
+            return;
+        if (zoom == tileZoom) {
+            setVisible(y, x, x + 1, zoom);
+            return;
+        }
+        for (int i = 0; i < 4; i++)
+            scanGlobe(globe, 2 * x + (i & 1), 2 * y + (i >> 1), zoom + 1, tileZoom);
+    }
+
     private final ScanBox mScanBox = new ScanBox() {
 
         @Override
         protected void setVisible(int y, int x1, int x2) {
-            MapTile[] tiles = mNewTiles.tiles;
-            int cnt = mNewTiles.cnt;
-            int maxTiles = tiles.length;
-
-            int xmax = 1 << mZoom;
-
-            for (int x = x1; x < x2; x++) {
-                MapTile tile = null;
-
-                if (cnt == maxTiles) {
-                    log.fine("too many tiles " + maxTiles);
-                    break;
-                }
-                int xx = x;
-
-                if (x < 0 || x >= xmax) {
-                    /* flip-around date line */
-                    if (x < 0)
-                        xx = xmax + x;
-                    else
-                        xx = x - xmax;
-
-                    if (xx < 0 || xx >= xmax)
-                        continue;
-                }
-
-                /* check if tile is already added */
-                for (int i = 0; i < cnt; i++)
-                    if (tiles[i].tileX == xx && tiles[i].tileY == y) {
-                        tile = tiles[i];
-                        break;
-                    }
-
-                if (tile == null) {
-                    tile = addTile(xx, y, mZoom);
-                    tiles[cnt++] = tile;
-                }
-            }
-            mNewTiles.cnt = cnt;
+            TileManager.this.setVisible(y, x1, x2, mZoom);
         }
     };
+
+    private void setVisible(int y, int x1, int x2, int zoom) {
+        MapTile[] tiles = mNewTiles.tiles;
+        int cnt = mNewTiles.cnt;
+        int maxTiles = tiles.length;
+
+        int xmax = 1 << zoom;
+
+        for (int x = x1; x < x2; x++) {
+            MapTile tile = null;
+
+            if (cnt == maxTiles) {
+                log.fine("too many tiles " + maxTiles);
+                break;
+            }
+            int xx = x;
+
+            if (x < 0 || x >= xmax) {
+                /* flip-around date line */
+                if (x < 0)
+                    xx = xmax + x;
+                else
+                    xx = x - xmax;
+
+                if (xx < 0 || xx >= xmax)
+                    continue;
+            }
+
+            /* check if tile is already added */
+            for (int i = 0; i < cnt; i++)
+                if (tiles[i].tileX == xx && tiles[i].tileY == y) {
+                    tile = tiles[i];
+                    break;
+                }
+
+            if (tile == null) {
+                tile = addTile(xx, y, zoom);
+                tiles[cnt++] = tile;
+            }
+        }
+        mNewTiles.cnt = cnt;
+    }
 
     public MapTile getTile(int tileX, int tileY, byte zoomLevel) {
         return mIndex.getTile(tileX, tileY, zoomLevel);

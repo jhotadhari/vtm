@@ -234,6 +234,9 @@ public class LocationRenderer extends LayerRenderer {
 
     @Override
     public void render(GLViewport v) {
+        /* TODO */
+        if (v.getGlobe() != null)
+            return;
 
         GLState.useProgram(mShaderProgram);
         GLState.blend(true);

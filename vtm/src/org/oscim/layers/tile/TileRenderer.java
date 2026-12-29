@@ -19,6 +19,7 @@ package org.oscim.layers.tile;
 
 import org.oscim.core.Tile;
 import org.oscim.layers.tile.MapTile.TileNode;
+import org.oscim.map.Globe;
 import org.oscim.renderer.BufferObject;
 import org.oscim.renderer.GLViewport;
 import org.oscim.renderer.LayerRenderer;
@@ -50,6 +51,7 @@ public abstract class TileRenderer extends LayerRenderer {
     protected float mLayerAlpha;
 
     private int mUploadSerial;
+    private boolean mGlobe;
 
     public TileRenderer() {
         mUploadSerial = 0;
@@ -102,7 +104,9 @@ public abstract class TileRenderer extends LayerRenderer {
             }
 
             /* update isVisible flag true for tiles that intersect view */
-            if (tilesChanged || v.changed()) {
+            Globe globe = v.getGlobe();
+            if (tilesChanged || v.changed() || (globe != null) != mGlobe) {
+                mGlobe = globe != null;
 
                 /* lock tiles while updating isVisible state */
                 mProxyTileCnt = 0;
@@ -114,7 +118,12 @@ public abstract class TileRenderer extends LayerRenderer {
                     tiles[i].isVisible = false;
 
                 /* check visibile tiles */
-                mScanBox.scan(v.pos.x, v.pos.y, v.pos.scale, tileZoom, v.plane);
+                if (globe == null)
+                    mScanBox.scan(v.pos.x, v.pos.y, v.pos.scale, tileZoom, v.plane);
+                else
+                    for (int i = 0; i < mDrawTiles.cnt; i++)
+                        tiles[i].isVisible = tiles[i].zoomLevel == tileZoom
+                                && !globe.isOutside(tiles[i].tileX, tiles[i].tileY, tileZoom, 1.1f);
             }
         }
         /* prepare tiles for rendering */

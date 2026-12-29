@@ -26,18 +26,21 @@ import org.oscim.tiling.QueryResult;
 public class TerrainLayer extends TileLayer {
 
     private static final int CACHE_LIMIT = 60;
-    /**
-     * Below this a tile covers too many elevation files.
-     */
-    private static final int MIN_ZOOM = 9;
-
     private final ElevationSource mSource;
 
     public TerrainLayer(Map map, ElevationSource source) {
+        this(map, source, false);
+    }
+
+    /**
+     * @param source null if the ground is even everywhere
+     * @param globe  whether the map becomes a globe when it is zoomed out
+     */
+    public TerrainLayer(Map map, ElevationSource source, boolean globe) {
         super(map, new TileManager(map, CACHE_LIMIT));
         mSource = source;
-        mTileManager.setZoomLevel(MIN_ZOOM, map.viewport().getMaxZoomLevel());
-        setRenderer(new TerrainRenderer(map, source));
+        mTileManager.setZoomLevel(map.viewport().getMinZoomLevel(), map.viewport().getMaxZoomLevel());
+        setRenderer(new TerrainRenderer(map, source, globe));
         initLoader(getNumLoaders());
     }
 

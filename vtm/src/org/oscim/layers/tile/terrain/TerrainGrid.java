@@ -41,7 +41,15 @@ public class TerrainGrid extends MapTile.TileData {
      */
     BufferObject vbo;
 
+    /**
+     * @param source null if the ground is even everywhere
+     */
     TerrainGrid(int tileX, int tileY, int zoomLevel, ElevationSource source) {
+        /* far out a tile covers too many elevation files, and heights are not drawn */
+        if (source == null || zoomLevel < Ground.MIN_ZOOM) {
+            min = max = 0;
+            return;
+        }
         double cells = (double) (1L << zoomLevel) * CELLS;
         for (int row = 0, i = 0; row < POINTS; row++) {
             double lat = MercatorProjection.toLatitude(((long) tileY * CELLS + row) / cells);

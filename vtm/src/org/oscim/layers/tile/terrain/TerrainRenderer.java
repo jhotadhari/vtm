@@ -15,10 +15,10 @@ package org.oscim.layers.tile.terrain;
 import org.oscim.backend.GL;
 import org.oscim.backend.GL30;
 import org.oscim.core.MapPosition;
-import org.oscim.core.MercatorProjection;
 import org.oscim.core.Tile;
 import org.oscim.layers.tile.MapTile;
 import org.oscim.layers.tile.TileRenderer;
+import org.oscim.map.Globe;
 import org.oscim.map.Map;
 import org.oscim.renderer.BufferObject;
 import org.oscim.renderer.GLMatrix;
@@ -28,6 +28,7 @@ import org.oscim.renderer.GLUtils;
 import org.oscim.renderer.GLViewport;
 import org.oscim.renderer.LayerRenderer;
 import org.oscim.renderer.MapRenderer;
+import org.oscim.utils.FastMath;
 
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
@@ -66,7 +67,13 @@ public class TerrainRenderer extends TileRenderer {
     private static final int MAX_RESCALE = 1;
 
     /**
-     * The border is repeated lower, to hide gaps between tiles.
+     * Color around the globe.
+     */
+    public static int SPACE_COLOR = 0xff0b1026;
+
+    /**
+     * The border is repeated lower, to hide gaps between tiles. At the ends of the world it reaches to
+     * the poles instead.
      */
     private static final int SIDE = TerrainGrid.POINTS + 2;
 
@@ -77,12 +84,19 @@ public class TerrainRenderer extends TileRenderer {
     private static final float RANGE_STEP = 50;
 
     private static class Shader extends GLShader {
-        final int uMVP, uBase, uTex, aPos, aHeight;
+        final int uMVP, uGround, uSkirt, uTex, aPos, aHeight;
+        final int uViewProj, uGlobe, uAmount, uTile, uPoles;
 
         Shader() {
             createDirective("terrain", DEBUG_HEIGHT ? "#define DEBUG_HEIGHT 1" : null);
             uMVP = getUniform("u_mvp");
-            uBase = getUniform("u_base");
+            uGround = getUniform("u_ground");
+            uSkirt = getUniform("u_skirt");
+            uViewProj = getUniform("u_viewproj");
+            uGlobe = getUniform("u_globe");
+            uAmount = getUniform("u_amount");
+            uTile = getUniform("u_tile");
+            uPoles = getUniform("u_poles");
             uTex = getUniform("u_tex");
             aPos = getAttrib("a_pos");
             aHeight = getAttrib("a_height");
@@ -98,6 +112,11 @@ public class TerrainRenderer extends TileRenderer {
     }
 
     private final Map mMap;
+    private final boolean mGlobe;
+    /**
+     * Like the position of the map, with the scale for drawing textures.
+     */
+    private final MapPosition mDetail = new MapPosition();
     private final TerrainSurroundings mSurroundings;
     private final DrapeViewport mDrape = new DrapeViewport();
     private final HashMap<Long, Texture> mTextures = new HashMap<>();
@@ -118,8 +137,9 @@ public class TerrainRenderer extends TileRenderer {
     private TerrainGround mGround;
     private float mMin, mMax;
 
-    TerrainRenderer(Map map, ElevationSource source) {
+    TerrainRenderer(Map map, ElevationSource source, boolean globe) {
         mMap = map;
+        mGlobe = globe;
         mSurroundings = new TerrainSurroundings(map, source);
     }
 
@@ -160,8 +180,9 @@ public class TerrainRenderer extends TileRenderer {
         FloatBuffer pos = MapRenderer.getFloatBuffer(SIDE * SIDE * 2);
         for (int row = 0; row < SIDE; row++)
             for (int col = 0; col < SIDE; col++) {
-                pos.put(inner(col) / (float) TerrainGrid.CELLS);
-                pos.put(inner(row) / (float) TerrainGrid.CELLS);
+                /* less than 0 and more than 1 at the lowered border */
+                pos.put((col - 1) / (float) TerrainGrid.CELLS);
+                pos.put((row - 1) / (float) TerrainGrid.CELLS);
             }
         pos.flip();
 
@@ -239,12 +260,12 @@ public class TerrainRenderer extends TileRenderer {
 
         TerrainGround last = mGround;
         if (last == null || last.base != base || !last.hasGrids(zoom, grids))
-            mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings);
+            mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings, mGlobe);
         mSurroundings.update(zoom, v.pos.x, v.pos.y);
         v.setGround(mGround);
         mMap.viewport().setGround(mGround);
 
-        if (Math.abs(min - base - mMin) > RANGE_STEP || Math.abs(max - base - mMax) > RANGE_STEP) {
+        if (last == null || Math.abs(min - base - mMin) > RANGE_STEP || Math.abs(max - base - mMax) > RANGE_STEP) {
             mMin = min - base;
             mMax = max - base;
             mMap.post(new Runnable() {
@@ -299,8 +320,11 @@ public class TerrainRenderer extends TileRenderer {
      */
     public synchronized void render(GLViewport v, LayerRenderer[] layers, float[] background) {
         mFrame++;
+        mDetail.copy(v.pos);
+        mDetail.scale = v.getDetailScale();
+        mDetail.zoomLevel = FastMath.log2((int) mDetail.scale);
         drawTextures(v, layers, background);
-        drawGround(v);
+        drawGround(v, background);
         releaseTextures();
     }
 
@@ -331,7 +355,8 @@ public class TerrainRenderer extends TileRenderer {
                     stamp = 31 * stamp + 31L * System.identityHashCode(layer) + layer.getContentStamp(tile);
 
             if (!create && t.complete && t.stamp == stamp) {
-                if (t.scale == v.pos.scale)
+                /* while a globe is turned, it varies a little */
+                if (Math.abs(t.scale / mDetail.scale - 1) < 1e-3)
                     continue;
                 if (v.changed() || rescaled >= MAX_RESCALE) {
                     animating = true;
@@ -346,12 +371,12 @@ public class TerrainRenderer extends TileRenderer {
                 GLState.viewport(TEXTURE_SIZE, TEXTURE_SIZE);
             }
             MapRenderer.resetAnimate();
-            drawTexture(t, tile, v.pos, layers, background);
+            drawTexture(t, tile, mDetail, layers, background);
             /* while layers fade in, the content changes without a new stamp */
             t.complete = !MapRenderer.isAnimating();
             animating |= !t.complete;
             t.stamp = stamp;
-            t.scale = v.pos.scale;
+            t.scale = mDetail.scale;
         }
 
         if (bound) {
@@ -386,22 +411,33 @@ public class TerrainRenderer extends TileRenderer {
         gl.generateMipmap(GL.TEXTURE_2D);
     }
 
-    private void drawGround(GLViewport v) {
+    private void drawGround(GLViewport v, float[] background) {
+        Globe globe = v.getGlobe();
         gl.colorMask(true, true, true, true);
         gl.depthMask(true);
-        gl.clear(GL.DEPTH_BUFFER_BIT);
+        if (globe != null) {
+            float[] space = GLUtils.colorToFloat(SPACE_COLOR), color = new float[4];
+            for (int i = 0; i < 4; i++)
+                color[i] = background[i] + globe.amount * (space[i] - background[i]);
+            GLState.setClearColor(color);
+        }
+        gl.clear(globe == null ? GL.DEPTH_BUFFER_BIT : GL.COLOR_BUFFER_BIT | GL.DEPTH_BUFFER_BIT);
         gl.depthFunc(GL.LEQUAL);
         GLState.test(true, false);
         GLState.blend(false);
 
         mShader.useProgram();
         gl.uniform1i(mShader.uTex, 0);
-        gl.uniform1f(mShader.uBase, mGround.base);
+        gl.uniform2f(mShader.uGround, v.getPixelPerMeter(), mGround.base);
+        gl.uniform1f(mShader.uAmount, globe == null ? 0 : globe.amount);
+        if (globe != null) {
+            gl.uniform3f(mShader.uGlobe, (float) globe.radius, (float) globe.sinLatitude, (float) globe.cosLatitude);
+            v.viewproj.setAsUniform(mShader.uViewProj);
+        }
         GLState.enableVertexArrays(mShader.aPos, mShader.aHeight);
         GLState.bindElementBuffer(mGridIbo);
 
         double mapSize = Tile.SIZE * v.pos.scale;
-        float pixelPerMeter = v.getPixelPerMeter();
 
         for (int i = 0; i < mDrawTiles.cnt; i++) {
             MapTile tile = mDrawTiles.tiles[i];
@@ -411,21 +447,31 @@ public class TerrainRenderer extends TileRenderer {
 
             double tiles = 1L << tile.zoomLevel;
             float size = (float) (mapSize / tiles);
+            /* on the shortest way around the world */
+            double x = Globe.wrap((tile.tileX + 0.5) / tiles - v.pos.x) - 0.5 / tiles;
             Arrays.fill(mMatrix, 0);
             mMatrix[0] = size;
             mMatrix[5] = size;
-            mMatrix[10] = pixelPerMeter;
-            mMatrix[12] = (float) ((tile.tileX / tiles - v.pos.x) * mapSize);
+            mMatrix[10] = 1;
+            mMatrix[12] = (float) (x * mapSize);
             mMatrix[13] = (float) ((tile.tileY / tiles - v.pos.y) * mapSize);
             mMatrix[15] = 1;
             mMvp.set(mMatrix);
             mMvp.multiplyLhs(v.viewproj);
             mMvp.setAsUniform(mShader.uMVP);
+            /* a twentieth of the width of the tile */
+            gl.uniform1f(mShader.uSkirt, size / 20);
+            if (globe != null) {
+                /* longitude and Mercator latitude in radians */
+                gl.uniform4f(mShader.uTile, (float) (2 * Math.PI * x), (float) (2 * Math.PI / tiles),
+                        (float) (Math.PI * (1 - 2 * tile.tileY / tiles)), (float) (2 * Math.PI / tiles));
+                gl.uniform2f(mShader.uPoles, tile.tileY == 0 ? 1 : 0, tile.tileY == tiles - 1 ? 1 : 0);
+            }
 
             GLState.bindVertexBuffer(mGridVbo);
             gl.vertexAttribPointer(mShader.aPos, 2, GL.FLOAT, false, 0, 0);
             if (grid.vbo == null)
-                upload(grid, tile);
+                upload(grid);
             grid.vbo.bind();
             gl.vertexAttribPointer(mShader.aHeight, 1, GL.FLOAT, false, 0, 0);
 
@@ -438,18 +484,11 @@ public class TerrainRenderer extends TileRenderer {
         GLState.test(false, false);
     }
 
-    private static void upload(TerrainGrid grid, MapTile tile) {
-        double lat = MercatorProjection.toLatitude(tile.y);
-        /* a twentieth of the width of the tile */
-        float skirt = (float) (MercatorProjection.groundResolutionWithScale(lat, 1L << tile.zoomLevel)
-                * Tile.SIZE / 20);
+    private static void upload(TerrainGrid grid) {
         FloatBuffer buf = MapRenderer.getFloatBuffer(SIDE * SIDE);
         for (int row = 0; row < SIDE; row++)
-            for (int col = 0; col < SIDE; col++) {
-                boolean border = row == 0 || col == 0 || row == SIDE - 1 || col == SIDE - 1;
-                float h = grid.heights[inner(row) * TerrainGrid.POINTS + inner(col)];
-                buf.put(border ? h - skirt : h);
-            }
+            for (int col = 0; col < SIDE; col++)
+                buf.put(grid.heights[inner(row) * TerrainGrid.POINTS + inner(col)]);
         buf.flip();
         grid.vbo = BufferObject.get(GL.ARRAY_BUFFER, SIDE * SIDE * 4);
         grid.vbo.loadBufferData(buf, SIDE * SIDE * 4);

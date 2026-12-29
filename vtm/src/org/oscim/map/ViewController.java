@@ -28,8 +28,6 @@ import org.oscim.renderer.GLMatrix;
 import org.oscim.utils.FastMath;
 import org.oscim.utils.ThreadUtils;
 
-import static org.oscim.utils.FastMath.clamp;
-
 public class ViewController extends Viewport {
 
     private float mPivotX = 0.0f;
@@ -144,7 +142,14 @@ public class ViewController extends Viewport {
 
         applyRotation(mx, my, mPos.bearing, mMovePoint);
         double tileScale = mPos.scale * Tile.SIZE;
+        double y = mPos.y;
+        Globe globe = getGlobe();
         moveTo(mPos.x - mMovePoint.x / tileScale, mPos.y - mMovePoint.y / tileScale);
+        if (globe != null) {
+            /* the globe keeps its size */
+            double change = Globe.cosLatitude(mPos.y) / Globe.cosLatitude(y);
+            mPos.scale = limitScale(mPos.scale * Math.pow(change, globe.amount));
+        }
     }
 
     /* used by MapAnimator */
@@ -211,7 +216,7 @@ public class ViewController extends Viewport {
 
         double newScale = mPos.scale * scale;
 
-        newScale = clamp(newScale, mMinScale, mMaxScale);
+        newScale = limitScale(newScale);
 
         if (newScale == mPos.scale)
             return false;

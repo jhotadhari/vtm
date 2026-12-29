@@ -1,19 +1,53 @@
 #ifdef GLES
 precision highp float;
 #endif
-/* position in the tile, 0 to 1 */
+/* position in the tile, 0 to 1, a bit outside of that at the lowered border */
 attribute vec2 a_pos;
 /* meters */
 attribute float a_height;
+/* flat tile */
 uniform mat4 u_mvp;
-uniform float u_base;
+/* pixels per meter, elevation at height 0 */
+uniform vec2 u_ground;
+/* how much lower the border is, in pixels */
+uniform float u_skirt;
+/* 1 for a globe, 0 for a flat map */
+uniform float u_amount;
+uniform mat4 u_viewproj;
+/* radius in pixels, sine and cosine of the latitude of the center */
+uniform vec3 u_globe;
+/* longitude from the center and width, Mercator latitude and height, in radians */
+uniform vec4 u_tile;
+/* whether the tile reaches to the north and to the south pole */
+uniform vec2 u_poles;
 varying vec2 v_tex;
 varying float v_height;
 
 void main() {
-    v_tex = a_pos;
+    vec2 tile = clamp(a_pos, 0.0, 1.0);
+    v_tex = tile;
     v_height = a_height;
-    gl_Position = u_mvp * vec4(a_pos, a_height - u_base, 1.0);
+    float z = (a_height - u_ground.y) * u_ground.x;
+    float pole = u_poles.x * step(a_pos.y, -0.001) - u_poles.y * step(1.001, a_pos.y);
+    if (a_pos != tile && pole == 0.0)
+        z -= u_skirt;
+    vec4 pos = u_mvp * vec4(tile, z, 1.0);
+
+    if (u_amount > 0.0) {
+        float lon = u_tile.x + tile.x * u_tile.y;
+        /* two pi farther it is practically the pole */
+        float e = exp(u_tile.z - tile.y * u_tile.w + pole * 6.2831853);
+        float cosLat = 2.0 / (e + 1.0 / e);
+        float sinLat = 0.5 * cosLat * (e - 1.0 / e);
+        float c = cosLat * cos(lon);
+        vec3 up = vec3(cosLat * sin(lon),
+                u_globe.y * c - u_globe.z * sinLat,
+                u_globe.y * sinLat + u_globe.z * c);
+        vec3 p = up * (u_globe.x + z);
+        p.z -= u_globe.x;
+        pos = mix(pos, u_viewproj * vec4(p, 1.0), u_amount);
+    }
+    gl_Position = pos;
 }
 
 $$

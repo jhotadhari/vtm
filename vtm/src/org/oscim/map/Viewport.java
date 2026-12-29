@@ -117,12 +117,21 @@ public class Viewport {
     }
 
     public double limitScale(double scale) {
+        double min = getMinScale(mPos.y);
         if (scale > mMaxScale)
             return mMaxScale;
-        else if (scale < mMinScale)
-            return mMinScale;
+        else if (scale < min)
+            return min;
 
         return scale;
+    }
+
+    /**
+     * The limit applies to the equator. A globe may be equally small everywhere.
+     */
+    private double getMinScale(double y) {
+        Ground ground = mGround;
+        return ground != null && ground.globe ? mMinScale * Globe.cosLatitude(y) : mMinScale;
     }
 
     public float limitTilt(float tilt) {
@@ -136,11 +145,12 @@ public class Viewport {
 
     public boolean limitPosition(MapPosition pos) {
         boolean changed = false;
+        double minScale = getMinScale(Math.max(mMinY, Math.min(mMaxY, pos.y)));
         if (pos.scale > mMaxScale) {
             pos.scale = mMaxScale;
             changed = true;
-        } else if (pos.scale < mMinScale) {
-            pos.scale = mMinScale;
+        } else if (pos.scale < minScale) {
+            pos.scale = minScale;
             changed = true;
         }
 
@@ -232,7 +242,10 @@ public class Viewport {
      */
     public void getMapExtents(float[] box, float add) {
         Ground ground = mGround;
-        if (ground == null)
+        Globe globe = getGlobe();
+        if (globe != null)
+            getGlobeExtents(box, globe);
+        else if (ground == null)
             getPlaneExtents(box, 0);
         else
             getGroundExtents(box, ground);
@@ -297,6 +310,102 @@ public class Viewport {
     }
 
     /**
+     * A box around everything that is visible.
+     */
+    private synchronized void getGlobeExtents(float[] box, Globe globe) {
+        double minX = 0, maxX = 0, minY = mPos.y, maxY = mPos.y;
+        double[] from = new double[3], to = new double[3], p = new double[2];
+        /* along the border of the screen; where it is beside the globe, this follows the horizon */
+        final int n = 12;
+        for (int side = 0; side < 4; side++)
+            for (int i = 0; i < n; i++) {
+                float a = 2f * i / n - 1;
+                float x = side == 0 ? a : side == 1 ? 1 : side == 2 ? -a : -1;
+                float y = side == 0 ? -1 : side == 1 ? a : side == 2 ? 1 : -a;
+                getLine(x, y, from, to);
+                globe.hit(x, y, from, to, p);
+                minX = Math.min(minX, p[0]);
+                maxX = Math.max(maxX, p[0]);
+                minY = Math.min(minY, p[1]);
+                maxY = Math.max(maxY, p[1]);
+            }
+        /* all meridians meet there */
+        if (globe.isOnScreen(0, Globe.NORTH_POLE)) {
+            minX = -0.5;
+            maxX = 0.5;
+            minY = 0;
+        }
+        if (globe.isOnScreen(0, Globe.SOUTH_POLE)) {
+            minX = -0.5;
+            maxX = 0.5;
+            maxY = 1;
+        }
+
+        double size = mPos.scale * Tile.SIZE;
+        box[2] = box[4] = (float) (minX * size);
+        box[0] = box[6] = (float) (maxX * size);
+        box[5] = box[7] = (float) ((minY - mPos.y) * size);
+        box[1] = box[3] = (float) ((maxY - mPos.y) * size);
+    }
+
+    /**
+     * The line of sight through a point of the screen.
+     *
+     * @param x    -1 to 1
+     * @param y    -1 to 1
+     * @param from set to the point on the near plane
+     * @param to   set to the point on the far plane
+     */
+    private void getLine(float x, float y, double[] from, double[] to) {
+        for (int end = 0; end < 2; end++) {
+            mv[0] = x;
+            mv[1] = y;
+            mv[2] = end == 0 ? -1 : 1;
+            mUnprojMatrix.prj(mv);
+            double[] out = end == 0 ? from : to;
+            out[0] = mv[0];
+            out[1] = mv[1];
+            out[2] = mv[2];
+        }
+    }
+
+    /**
+     * @return null when the map is flat at the current position
+     */
+    public synchronized Globe getGlobe() {
+        Ground ground = mGround;
+        if (ground == null || !ground.globe)
+            return null;
+        float amount = Globe.getAmount(mPos);
+        if (amount == 0)
+            return null;
+
+        double[] eye = new double[3], to = new double[3];
+        getLine(0, 0, eye, to);
+        double back = VIEW_NEAR / (VIEW_FAR - VIEW_NEAR);
+        for (int i = 0; i < 3; i++)
+            eye[i] -= (to[i] - eye[i]) * back;
+        float[] matrix = new float[16];
+        mViewProjMatrix.get(matrix);
+        return new Globe(mPos, amount, matrix, eye);
+    }
+
+    /**
+     * Scale that decides which tiles are loaded and how they are drawn. On a globe it depends on the
+     * size of the globe instead of the scale at the center, so that it stays the same while the globe
+     * is turned.
+     */
+    public synchronized double getDetailScale() {
+        Ground ground = mGround;
+        float amount = ground == null || !ground.globe ? 0 : Globe.getAmount(mPos);
+        if (amount == 0)
+            return mPos.scale;
+        /* close to the poles there would be too many tiles */
+        double cos = Math.max(0.5, Globe.cosLatitude(mPos.y));
+        return Math.max(mMinScale, mPos.scale * Math.pow(cos, -amount));
+    }
+
+    /**
      * Set the ground that is drawn, or null for a flat map. Points on the map are then on the ground
      * for all functions of this class.
      */
@@ -312,10 +421,13 @@ public class Viewport {
     }
 
     /**
-     * @return pixels per meter of height
+     * @return pixels per meter of height, 0 where the ground is even because it is zoomed out
      */
     public float getPixelPerMeter() {
-        return (float) (1 / MercatorProjection.groundResolution(mPos));
+        double part = Math.log(mPos.scale) / Math.log(2) - Ground.MIN_ZOOM;
+        if (part <= 0)
+            return 0;
+        return (float) (Math.min(1, part) / MercatorProjection.groundResolution(mPos));
     }
 
     /**
@@ -387,7 +499,8 @@ public class Viewport {
     }
 
     /**
-     * Whether a point on the ground is behind higher ground. Always false on a flat map.
+     * Whether a point on the ground is behind higher ground or behind the horizon of the globe. Always
+     * false on a flat map.
      *
      * @param x map position, 0 to 1
      * @param y map position, 0 to 1
@@ -397,7 +510,13 @@ public class Viewport {
         if (ground == null)
             return false;
 
+        Globe globe = getGlobe();
+        if (globe != null)
+            return globe.isHidden(x, y);
+
         float pixelPerMeter = getPixelPerMeter();
+        if (pixelPerMeter == 0)
+            return false;
         double size = mPos.scale * Tile.SIZE;
         double px = (x - mPos.x) * size, py = (y - mPos.y) * size;
         double pz = getGroundHeight(x, y);
@@ -475,12 +594,31 @@ public class Viewport {
      * @param out set to pixels relative to the center of the map
      */
     public synchronized void toPlane(double x, double y, float[] out) {
-        double size = mPos.scale * Tile.SIZE;
-        mv[0] = (float) ((x - mPos.x) * size);
-        mv[1] = (float) ((y - mPos.y) * size);
-        mv[2] = getGroundHeight(x, y);
+        toView(x, y);
         mViewProjMatrix.prj(mv);
         unproject(mv[0], mv[1], 0, out, 0);
+    }
+
+    /**
+     * Set the temporary vector to the position in pixels relative to the center of the map, on the
+     * ground or the globe.
+     */
+    private void toView(double x, double y) {
+        Globe globe = getGlobe();
+        if (globe != null) {
+            double[] p = new double[3];
+            globe.project(x, y, p);
+            mv[0] = (float) p[0];
+            mv[1] = (float) p[1];
+            mv[2] = (float) p[2];
+            return;
+        }
+        double size = mPos.scale * Tile.SIZE;
+        double dx = x - mPos.x;
+        /* terrain is drawn across the date line */
+        mv[0] = (float) ((mGround == null ? dx : Globe.wrap(dx)) * size);
+        mv[1] = (float) ((y - mPos.y) * size);
+        mv[2] = getGroundHeight(x, y);
     }
 
     protected synchronized void unproject(float x, float y, float[] coords, int position) {
@@ -596,12 +734,24 @@ public class Viewport {
         float mx = (float) (1 - (x / mWidth * 2));
         float my = (float) (1 - (y / mHeight * 2));
 
+        Globe globe = getGlobe();
+        if (globe != null) {
+            double[] from = new double[3], to = new double[3], p = new double[2];
+            getLine(-mx, my, from, to);
+            globe.hit(-mx, my, from, to, p);
+            double size = mPos.scale * Tile.SIZE;
+            out[0] = (float) (p[0] * size);
+            out[1] = (float) ((p[1] - mPos.y) * size);
+            return;
+        }
+
         if (!hitGround(-mx, my, out))
             unproject(-mx, my, out, 0);
     }
 
     /**
-     * Get the map position x,y from screen coordinates.
+     * Get the map position x,y from screen coordinates. Beside a globe it is the closest point on its
+     * horizon.
      *
      * @param x   screen coordinate
      * @param y   screen coordinate
@@ -671,14 +821,7 @@ public class Viewport {
      */
     public synchronized void toScreenPoint(double x, double y, boolean relativeToCenter, Point out) {
 
-        double cs = mPos.scale * Tile.SIZE;
-        double cx = mPos.x * cs;
-        double cy = mPos.y * cs;
-
-        mv[0] = (float) (x * cs - cx);
-        mv[1] = (float) (y * cs - cy);
-
-        mv[2] = getGroundHeight(x, y);
+        toView(x, y);
         mv[3] = 1;
 
         mViewProjMatrix.prj(mv);
@@ -702,6 +845,7 @@ public class Viewport {
         mHeight = viewport.mHeight;
         mWidth = viewport.mWidth;
         mGround = viewport.mGround;
+        mMinScale = viewport.mMinScale;
         mProjMatrix.copy(viewport.mProjMatrix);
         mProjMatrixUnscaled.copy(viewport.mProjMatrixUnscaled);
         mProjMatrixInverse.copy(viewport.mProjMatrixInverse);

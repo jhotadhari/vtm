@@ -80,6 +80,10 @@ public class BucketRenderer extends LayerRenderer {
      */
     @Override
     public synchronized void render(GLViewport v) {
+        /* TODO bend labels, symbols and markers too */
+        if (v.getGlobe() != null)
+            return;
+
         MapPosition layerPos = mMapPosition;
 
         GLState.test(false, false);

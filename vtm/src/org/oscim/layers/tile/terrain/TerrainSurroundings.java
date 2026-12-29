@@ -56,7 +56,7 @@ class TerrainSurroundings {
      * @param zoom zoom level of the drawn tiles
      */
     void update(int zoom, double x, double y) {
-        if (zoom < MIN_ZOOM) {
+        if (zoom < MIN_ZOOM || mSource == null) {
             mZoom = -1;
             return;
         }
