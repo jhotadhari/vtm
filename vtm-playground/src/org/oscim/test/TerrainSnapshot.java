@@ -83,6 +83,9 @@ import static org.oscim.backend.GLAdapter.gl;
  * With -Dvector it also shows lines and shapes of a VectorLayer, and with -Dsegments=&lt;number&gt; a long
  * line of as many drawables.
  * <p>
+ * With -Dcursor=&lt;size&gt; it shows a cursor on the ground, at positions made for that,
+ * and with -Dnocursor the same positions without it.
+ * <p>
  * With -Dworld=&lt;MBTiles file with zoom 1 to 8&gt; it shows raster tiles and becomes a globe.
  */
 public class TerrainSnapshot extends GdxMapApp {
@@ -132,9 +135,35 @@ public class TerrainSnapshot extends GdxMapApp {
             new Shot("g15-z13-tilt60", SUMMIT_LAT, SUMMIT_LON, 13, 0, 60),
     };
 
+    private static final int CURSOR = Integer.getInteger("cursor", 0);
+
+    private static final Shot[] CURSOR_SHOTS = {
+            new Shot("c01-top", 42.580, 1.465, 14, 0, 0),
+            new Shot("c02-top-turned", 42.580, 1.465, 14, 70, 0),
+            new Shot("c03-slope-tilt60", 42.580, 1.465, 14, 0, 60),
+            new Shot("c04-slope-tilt60-turned", 42.580, 1.465, 14, 70, 60),
+            /* a marker stands there */
+            new Shot("c05-summit-tilt65", SUMMIT_LAT, SUMMIT_LON, 15, 0, 65),
+            /* partly and completely behind the summit */
+            new Shot("c06-behind-100m", SUMMIT_LAT + 0.0009, SUMMIT_LON, 15, 0, 65),
+            new Shot("c07-behind-300m", SUMMIT_LAT + 0.0027, SUMMIT_LON, 15, 0, 65),
+            new Shot("c08-wall-tilt65", 42.476, 1.474, 17, 0, 65),
+            new Shot("c09-z18-tilt65", 42.5880, 1.4490, 18, 160, 65),
+    };
+
+    private static final Shot[] CURSOR_GLOBE_SHOTS = {
+            new Shot("d01-z2", 20, 10, 2, 0, 0),
+            new Shot("d02-z2-north", 84, 10, 2, 0, 0),
+            new Shot("d03-z2-north-tilt60", 84, 10, 2, 40, 60),
+            new Shot("d04-z3-date-line-tilt60", 0, 179.9, 3, 0, 60),
+            new Shot("d05-z5.6-tilt65", 42.5, 1.5, 5.6, 30, 65),
+            new Shot("d06-z7-tilt65", 42.5, 1.5, 7, 0, 65),
+    };
+
     private static final String ONLY = System.getProperty("only", "");
 
-    private static final Shot[] SHOTS = WORLD != null ? GLOBE_SHOTS : new Shot[]{
+    private static final Shot[] SHOTS = CURSOR > 0 ? WORLD != null ? CURSOR_GLOBE_SHOTS : CURSOR_SHOTS
+            : WORLD != null ? GLOBE_SHOTS : new Shot[]{
             new Shot("1-top-z14", 42.580, 1.465, 14, 0, 0),
             new Shot("2-tilt60-z14", 42.580, 1.465, 14, 0, 60),
             new Shot("3-tilt60-z14.6-turned", 42.580, 1.465, 14.6, 70, 60),
@@ -275,11 +304,31 @@ public class TerrainSnapshot extends GdxMapApp {
                 }
             }, WORLD != null);
             mTerrain.setExaggeration(Float.parseFloat(System.getProperty("exaggeration", "1")));
+            if (CURSOR > 0 && !Boolean.getBoolean("nocursor"))
+                mTerrain.setCursor(createCursor());
             mMap.layers().add(mTerrain);
         }
 
         Gdx.graphics.setContinuousRendering(!interactive());
         next();
+    }
+
+    /**
+     * A frame with a cross, and a filled square in the upper right corner to see how it is turned.
+     */
+    private static Bitmap createCursor() {
+        Bitmap bitmap = CanvasAdapter.newBitmap(CURSOR, CURSOR, 0);
+        Canvas canvas = CanvasAdapter.newCanvas();
+        canvas.setBitmap(bitmap);
+        int line = Math.max(2, CURSOR / 12), end = CURSOR - line, middle = end / 2;
+        canvas.fillRectangle(0, 0, CURSOR, line, Color.RED);
+        canvas.fillRectangle(0, end, CURSOR, line, Color.RED);
+        canvas.fillRectangle(0, 0, line, CURSOR, Color.RED);
+        canvas.fillRectangle(end, 0, line, CURSOR, Color.RED);
+        canvas.fillRectangle(0, middle, CURSOR, line, Color.RED);
+        canvas.fillRectangle(middle, 0, line, CURSOR, Color.RED);
+        canvas.fillRectangle(CURSOR * 2 / 3, line, end - CURSOR * 2 / 3, CURSOR / 3 - line, Color.BLUE);
+        return bitmap;
     }
 
     private VectorLayer createVectorLayer(List<GeoPoint> track) {
