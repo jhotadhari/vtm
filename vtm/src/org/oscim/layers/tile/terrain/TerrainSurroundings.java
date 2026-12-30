@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Coarse elevation around the center of the map, also where nothing is drawn: below and behind the
@@ -44,6 +45,7 @@ class TerrainSurroundings {
      * Of the grids that are used, -1 for none.
      */
     private volatile int mZoom = -1;
+    private final AtomicBoolean mChanged = new AtomicBoolean();
 
     TerrainSurroundings(Map map, ElevationSource source) {
         mMap = map;
@@ -80,6 +82,7 @@ class TerrainSurroundings {
                     public void run() {
                         try {
                             mGrids.put(key, new TerrainGrid(tx, ty, z, mSource));
+                            mChanged.set(true);
                         } finally {
                             mLoading.remove(key);
                         }
@@ -97,6 +100,13 @@ class TerrainSurroundings {
                     it.remove();
             }
         }
+    }
+
+    /**
+     * @return whether something was loaded since the last call
+     */
+    boolean pollChanged() {
+        return mChanged.getAndSet(false);
     }
 
     /**

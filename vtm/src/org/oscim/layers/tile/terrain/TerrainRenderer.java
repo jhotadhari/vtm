@@ -338,7 +338,8 @@ public class TerrainRenderer extends TileRenderer {
         TerrainGround last = mGround;
         float exaggeration = mExaggeration;
         boolean stretched = last != null && last.exaggeration != exaggeration;
-        if (last == null || last.base != base || stretched || !last.hasGrids(zoom, grids))
+        /* labels and markers check again what is hidden when the ground is a new object */
+        if (mSurroundings.pollChanged() || last == null || last.base != base || stretched || !last.hasGrids(zoom, grids))
             mGround = new TerrainGround(zoom, grids, base, min, max, mSurroundings, mGlobe, exaggeration);
         mSurroundings.update(zoom, v.pos.x, v.pos.y);
         v.setGround(mGround);
