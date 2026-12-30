@@ -50,6 +50,7 @@ import org.oscim.layers.vector.geometries.Style;
 import org.oscim.map.Ground;
 import org.oscim.map.ViewController;
 import org.oscim.map.Viewport;
+import org.oscim.theme.ExternalRenderTheme;
 import org.oscim.theme.ThemeLoader;
 import org.oscim.theme.internal.VtmThemes;
 import org.oscim.tiling.source.hills.HillshadingTileSource;
@@ -76,6 +77,8 @@ import static org.oscim.backend.GLAdapter.gl;
  * <p>
  * Arguments: output folder, HGT folder, map file. The positions are made for Andorra (N42E001.hgt).
  * With "-" instead of the output folder it stays open and can be used with mouse and keyboard.
+ * <p>
+ * With -Dtheme=&lt;XML file&gt; it uses that theme.
  * <p>
  * With -Dvector it also shows lines and shapes of a VectorLayer, and with -Dsegments=&lt;number&gt; a long
  * line of as many drawables.
@@ -195,7 +198,11 @@ public class TerrainSnapshot extends GdxMapApp {
             MapFileTileSource source = new MapFileTileSource();
             source.setMapFile(mMapFile.getAbsolutePath());
             base = mMap.setBaseMap(source);
-            mMap.setTheme(VtmThemes.MOTORIDER);
+            String theme = System.getProperty("theme");
+            if (theme == null)
+                mMap.setTheme(VtmThemes.MOTORIDER);
+            else
+                mMap.setTheme(new ExternalRenderTheme(theme));
         }
 
         HillshadingTileSource hillshading = new HillshadingTileSource(Viewport.MIN_ZOOM_LEVEL, Viewport.MAX_ZOOM_LEVEL,
