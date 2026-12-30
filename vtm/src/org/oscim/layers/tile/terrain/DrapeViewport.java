@@ -59,6 +59,15 @@ class DrapeViewport extends GLViewport {
         plane[7] = -half;
     }
 
+    /**
+     * As large as at the center of a map that is seen from above.
+     */
+    @Override
+    public float getFlatPointScale() {
+        float depth = ((VIEW_FAR + VIEW_NEAR) * VIEW_DISTANCE - 2 * VIEW_FAR * VIEW_NEAR) / (VIEW_FAR - VIEW_NEAR);
+        return TerrainRenderer.TEXTURE_SIZE / mWidth / depth;
+    }
+
     @Override
     public boolean isOutside(float x, float y, float size) {
         float half = mWidth / 2;

@@ -3,11 +3,13 @@ precision highp float;
 #endif
 uniform mat4 u_mvp;
 uniform float u_radius;
+uniform float u_flat;
 attribute vec2 a_pos;
 
 void main() {
     gl_Position = u_mvp * vec4(a_pos, 0.0, 1.0);
-    gl_PointSize = 2.0 * u_radius / gl_Position.z;
+    // without perspective there is no depth
+    gl_PointSize = 2.0 * u_radius * (u_flat > 0.0 ? u_flat : 1.0 / gl_Position.z);
 }
 
 $$

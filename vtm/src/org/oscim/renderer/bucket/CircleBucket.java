@@ -92,7 +92,7 @@ public class CircleBucket extends RenderBucket {
         }
 
         public static class Shader extends GLShader {
-            int uMVP, uFill, uRadius, uStroke, uWidth, aPos;
+            int uMVP, uFill, uRadius, uStroke, uWidth, uFlat, aPos;
 
             Shader(String shaderFile) {
                 if (!GLAdapter.CIRCLE_QUADS && !GLAdapter.ANDROID_QUIRKS && !GLAdapter.GDX_WEBGL_QUIRKS)
@@ -115,6 +115,8 @@ public class CircleBucket extends RenderBucket {
                 uRadius = getUniform("u_radius");
                 uStroke = getUniform("u_stroke");
                 uWidth = getUniform("u_width");
+                if (!GLAdapter.CIRCLE_QUADS)
+                    uFlat = getUniform("u_flat");
                 aPos = getAttrib("a_pos");
             }
 
@@ -123,6 +125,8 @@ public class CircleBucket extends RenderBucket {
                 GLState.enableVertexArrays(aPos, GLState.DISABLED);
 
                 v.mvp.setAsUniform(uMVP);
+                if (!GLAdapter.CIRCLE_QUADS)
+                    gl.uniform1f(uFlat, v.getFlatPointScale());
             }
         }
 

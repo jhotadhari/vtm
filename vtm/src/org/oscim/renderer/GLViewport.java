@@ -153,4 +153,14 @@ public class GLViewport extends Viewport {
     public float getHeight() {
         return mHeight;
     }
+
+    /**
+     * For points, whose size is set in pixels.
+     *
+     * @return factor for their size when there is no perspective, otherwise 0: then it depends on the
+     * distance
+     */
+    public float getFlatPointScale() {
+        return 0;
+    }
 }
