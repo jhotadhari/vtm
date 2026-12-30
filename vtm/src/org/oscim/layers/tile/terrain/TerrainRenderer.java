@@ -12,8 +12,11 @@
  */
 package org.oscim.layers.tile.terrain;
 
+import org.oscim.backend.CanvasAdapter;
 import org.oscim.backend.GL;
 import org.oscim.backend.GL30;
+import org.oscim.backend.canvas.Bitmap;
+import org.oscim.backend.canvas.Canvas;
 import org.oscim.core.MapPosition;
 import org.oscim.core.Tile;
 import org.oscim.layers.tile.MapTile;
@@ -88,12 +91,17 @@ public class TerrainRenderer extends TileRenderer {
      */
     private static final float RANGE_STEP = 50;
 
+    /**
+     * Of the cursor where it is behind a mountain.
+     */
+    private static final float HIDDEN_ALPHA = 0.3f;
+
     private static class Shader extends GLShader {
         final int uMVP, uGround, uSkirt, uTex, aPos, aHeight;
         final int uViewProj, uGlobe, uAmount, uTile, uPoles;
 
-        Shader() {
-            createDirective("terrain", DEBUG_HEIGHT ? "#define DEBUG_HEIGHT 1" : null);
+        Shader(String directives) {
+            createDirective("terrain", directives);
             uMVP = getUniform("u_mvp");
             uGround = getUniform("u_ground");
             uSkirt = getUniform("u_skirt");
@@ -105,6 +113,17 @@ public class TerrainRenderer extends TileRenderer {
             uTex = getUniform("u_tex");
             aPos = getAttrib("a_pos");
             aHeight = getAttrib("a_height");
+        }
+    }
+
+    private static class CursorShader extends Shader {
+        final int uPlace, uCursor, uAlpha;
+
+        CursorShader() {
+            super("#define CURSOR 1");
+            uPlace = getUniform("u_place");
+            uCursor = getUniform("u_cursor");
+            uAlpha = getUniform("u_alpha");
         }
     }
 
@@ -143,6 +162,14 @@ public class TerrainRenderer extends TileRenderer {
     private float mMin, mMax;
     private volatile float mExaggeration = 1;
 
+    private volatile Bitmap mCursor;
+    /**
+     * The picture that is in the texture.
+     */
+    private Bitmap mUploadedCursor;
+    private CursorShader mCursorShader;
+    private int mCursorTexture, mCursorTextureSize;
+
     TerrainRenderer(Map map, ElevationSource source, boolean globe) {
         mMap = map;
         mGlobe = globe;
@@ -174,6 +201,10 @@ public class TerrainRenderer extends TileRenderer {
         mExaggeration = exaggeration;
     }
 
+    void setCursor(Bitmap cursor) {
+        mCursor = cursor;
+    }
+
     /**
      * Free all textures. They are drawn again with the next frame, so this is for a map that is not
      * visible. To be called on the GL thread.
@@ -193,6 +224,7 @@ public class TerrainRenderer extends TileRenderer {
         if (mShader == null)
             return;
         mShader = null;
+        deleteCursorTexture();
         setReady(false);
         releaseTextures();
         for (TerrainGrid grid : mProvisional.values())
@@ -208,13 +240,16 @@ public class TerrainRenderer extends TileRenderer {
 
     @Override
     public boolean setup() {
-        mShader = new Shader();
+        mShader = new Shader(DEBUG_HEIGHT ? "#define DEBUG_HEIGHT 1" : null);
+        mCursorShader = null;
         createGrid();
         createFramebuffer();
         /* ids of a lost context */
         mTextures.clear();
         mFree.clear();
         mTextureCount = 0;
+        mCursorTexture = 0;
+        mUploadedCursor = null;
         return true;
     }
 
@@ -476,17 +511,7 @@ public class TerrainRenderer extends TileRenderer {
         GLState.test(true, false);
         GLState.blend(false);
 
-        mShader.useProgram();
-        gl.uniform1i(mShader.uTex, 0);
-        gl.uniform2f(mShader.uGround, v.getPixelPerMeter(), mGround.base);
-        gl.uniform1f(mShader.uAmount, globe == null ? 0 : globe.amount);
-        if (globe != null) {
-            gl.uniform3f(mShader.uGlobe, (float) globe.radius, (float) globe.sinLatitude, (float) globe.cosLatitude);
-            v.viewproj.setAsUniform(mShader.uViewProj);
-        }
-        GLState.enableVertexArrays(mShader.aPos, mShader.aHeight);
-        GLState.bindElementBuffer(mGridIbo);
-
+        useShader(mShader, v);
         double mapSize = Tile.SIZE * v.pos.scale;
 
         for (int i = 0; i < mDrawTiles.cnt; i++) {
@@ -495,36 +520,9 @@ public class TerrainRenderer extends TileRenderer {
             if (grid == null)
                 continue;
 
-            double tiles = 1L << tile.zoomLevel;
-            float size = (float) (mapSize / tiles);
-            /* on the shortest way around the world */
-            double x = Globe.wrap((tile.tileX + 0.5) / tiles - v.pos.x) - 0.5 / tiles;
-            Arrays.fill(mMatrix, 0);
-            mMatrix[0] = size;
-            mMatrix[5] = size;
-            mMatrix[10] = 1;
-            mMatrix[12] = (float) (x * mapSize);
-            mMatrix[13] = (float) ((tile.tileY / tiles - v.pos.y) * mapSize);
-            mMatrix[15] = 1;
-            mMvp.set(mMatrix);
-            mMvp.multiplyLhs(v.viewproj);
-            mMvp.setAsUniform(mShader.uMVP);
+            setTile(mShader, v, tile, grid);
             /* a twentieth of the width of the tile */
-            gl.uniform1f(mShader.uSkirt, size / 20);
-            if (globe != null) {
-                /* longitude and Mercator latitude in radians */
-                gl.uniform4f(mShader.uTile, (float) (2 * Math.PI * x), (float) (2 * Math.PI / tiles),
-                        (float) (Math.PI * (1 - 2 * tile.tileY / tiles)), (float) (2 * Math.PI / tiles));
-                gl.uniform2f(mShader.uPoles, tile.tileY == 0 ? 1 : 0, tile.tileY == tiles - 1 ? 1 : 0);
-            }
-
-            GLState.bindVertexBuffer(mGridVbo);
-            gl.vertexAttribPointer(mShader.aPos, 2, GL.FLOAT, false, 0, 0);
-            if (grid.vbo == null)
-                upload(grid);
-            grid.vbo.bind();
-            gl.vertexAttribPointer(mShader.aHeight, 1, GL.FLOAT, false, 0, 0);
-
+            gl.uniform1f(mShader.uSkirt, (float) (mapSize / (1L << tile.zoomLevel)) / 20);
             GLState.bindTex2D(mTextures.get(key(tile)).id);
             gl.drawElements(GL.TRIANGLES, mIndices, GL.UNSIGNED_SHORT, 0);
         }
@@ -532,6 +530,168 @@ public class TerrainRenderer extends TileRenderer {
         gl.depthMask(false);
         gl.depthFunc(GL.LESS);
         GLState.test(false, false);
+    }
+
+    /**
+     * Sets what is the same for all tiles.
+     */
+    private void useShader(Shader shader, GLViewport v) {
+        Globe globe = v.getGlobe();
+        shader.useProgram();
+        gl.uniform1i(shader.uTex, 0);
+        gl.uniform2f(shader.uGround, v.getPixelPerMeter(), mGround.base);
+        gl.uniform1f(shader.uAmount, globe == null ? 0 : globe.amount);
+        if (globe != null) {
+            gl.uniform3f(shader.uGlobe, (float) globe.radius, (float) globe.sinLatitude, (float) globe.cosLatitude);
+            v.viewproj.setAsUniform(shader.uViewProj);
+        }
+        GLState.enableVertexArrays(shader.aPos, shader.aHeight);
+        GLState.bindElementBuffer(mGridIbo);
+    }
+
+    /**
+     * @return left side of a tile, relative to the center of the map on the shortest way around the world
+     */
+    private static double getLeft(GLViewport v, Tile tile) {
+        double tiles = 1L << tile.zoomLevel;
+        return Globe.wrap((tile.tileX + 0.5) / tiles - v.pos.x) - 0.5 / tiles;
+    }
+
+    /**
+     * Sets where a tile is, and its heights.
+     */
+    private void setTile(Shader shader, GLViewport v, Tile tile, TerrainGrid grid) {
+        double mapSize = Tile.SIZE * v.pos.scale;
+        double tiles = 1L << tile.zoomLevel;
+        float size = (float) (mapSize / tiles);
+        double x = getLeft(v, tile);
+        Arrays.fill(mMatrix, 0);
+        mMatrix[0] = size;
+        mMatrix[5] = size;
+        mMatrix[10] = 1;
+        mMatrix[12] = (float) (x * mapSize);
+        mMatrix[13] = (float) ((tile.tileY / tiles - v.pos.y) * mapSize);
+        mMatrix[15] = 1;
+        mMvp.set(mMatrix);
+        mMvp.multiplyLhs(v.viewproj);
+        mMvp.setAsUniform(shader.uMVP);
+        if (v.getGlobe() != null) {
+            /* longitude and Mercator latitude in radians */
+            gl.uniform4f(shader.uTile, (float) (2 * Math.PI * x), (float) (2 * Math.PI / tiles),
+                    (float) (Math.PI * (1 - 2 * tile.tileY / tiles)), (float) (2 * Math.PI / tiles));
+            gl.uniform2f(shader.uPoles, tile.tileY == 0 ? 1 : 0, tile.tileY == tiles - 1 ? 1 : 0);
+        }
+
+        GLState.bindVertexBuffer(mGridVbo);
+        gl.vertexAttribPointer(shader.aPos, 2, GL.FLOAT, false, 0, 0);
+        if (grid.vbo == null)
+            upload(grid);
+        grid.vbo.bind();
+        gl.vertexAttribPointer(shader.aHeight, 1, GL.FLOAT, false, 0, 0);
+    }
+
+    /**
+     * Draws the ground below the cursor once more, with the picture of the cursor. To be called after
+     * all layers, with the depth of the ground still in the depth buffer.
+     */
+    public synchronized void renderCursor(GLViewport v) {
+        Bitmap cursor = mCursor;
+        if (cursor != mUploadedCursor)
+            uploadCursor(cursor);
+        if (cursor == null)
+            return;
+        if (mCursorShader == null)
+            mCursorShader = new CursorShader();
+
+        useShader(mCursorShader, v);
+        /* without the lowered border */
+        gl.uniform1f(mCursorShader.uSkirt, 0);
+        double bearing = Math.toRadians(v.pos.bearing);
+        int width = cursor.getWidth(), height = cursor.getHeight();
+        gl.uniform4f(mCursorShader.uCursor,
+                (float) (Math.cos(bearing) / mCursorTextureSize), (float) (Math.sin(bearing) / mCursorTextureSize),
+                ((mCursorTextureSize - width) / 2 + width / 2f) / mCursorTextureSize,
+                ((mCursorTextureSize - height) / 2 + height / 2f) / mCursorTextureSize);
+        GLState.bindTex2D(mCursorTexture);
+        GLState.test(true, false);
+        GLState.blend(true);
+        /* it has the depth of the ground, but another shader may round differently */
+        gl.enable(GL.POLYGON_OFFSET_FILL);
+        gl.polygonOffset(-1, -1);
+
+        double reach = getCursorReach(v.getGlobe(), Math.hypot(width, height) / 2);
+        double mapSize = Tile.SIZE * v.pos.scale;
+        for (int i = 0; i < mDrawTiles.cnt; i++) {
+            MapTile tile = mDrawTiles.tiles[i];
+            TerrainGrid grid = getGrid(tile);
+            if (grid == null)
+                continue;
+            double tiles = 1L << tile.zoomLevel, size = mapSize / tiles;
+            double x = getLeft(v, tile) * mapSize, y = (tile.tileY / tiles - v.pos.y) * mapSize;
+            if (x > reach || y > reach || x + size < -reach || y + size < -reach)
+                continue;
+            setTile(mCursorShader, v, tile, grid);
+            gl.uniform3f(mCursorShader.uPlace, (float) x, (float) y, (float) size);
+
+            gl.depthFunc(GL.LEQUAL);
+            gl.uniform1f(mCursorShader.uAlpha, 1);
+            gl.drawElements(GL.TRIANGLES, mIndices, GL.UNSIGNED_SHORT, 0);
+            gl.depthFunc(GL.GREATER);
+            gl.uniform1f(mCursorShader.uAlpha, HIDDEN_ALPHA);
+            gl.drawElements(GL.TRIANGLES, mIndices, GL.UNSIGNED_SHORT, 0);
+        }
+
+        gl.polygonOffset(0, 0);
+        gl.disable(GL.POLYGON_OFFSET_FILL);
+        gl.depthFunc(GL.LESS);
+        GLState.test(false, false);
+    }
+
+    /**
+     * @param radius of the cursor in pixels
+     * @return how far it reaches on the flat map. On the globe that is more towards the poles.
+     */
+    private static double getCursorReach(Globe globe, double radius) {
+        if (globe == null)
+            return radius;
+        double farthest = Math.acos(globe.cosLatitude) + radius / globe.radius;
+        if (farthest > Math.toRadians(89))
+            return Double.MAX_VALUE;
+        return radius * Math.max(1, globe.cosLatitude / Math.cos(farthest));
+    }
+
+    /**
+     * The texture is larger than the picture: its sides are a power of two, for the smaller copies, and
+     * it has a transparent border.
+     */
+    private void uploadCursor(Bitmap cursor) {
+        deleteCursorTexture();
+        mUploadedCursor = cursor;
+        if (cursor == null)
+            return;
+        int size = Integer.highestOneBit(Math.max(cursor.getWidth(), cursor.getHeight()) + 1) * 2;
+        Bitmap bitmap = CanvasAdapter.newBitmap(size, size, 0);
+        Canvas canvas = CanvasAdapter.newCanvas();
+        canvas.setBitmap(bitmap);
+        canvas.drawBitmap(cursor, (size - cursor.getWidth()) / 2, (size - cursor.getHeight()) / 2);
+
+        mCursorTextureSize = size;
+        mCursorTexture = GLUtils.glGenTextures(1)[0];
+        GLState.bindTex2D(mCursorTexture);
+        GLUtils.setTextureParameter(GL.LINEAR_MIPMAP_LINEAR, GL.LINEAR, GL.CLAMP_TO_EDGE, GL.CLAMP_TO_EDGE);
+        bitmap.uploadToTexture(false);
+        gl.generateMipmap(GL.TEXTURE_2D);
+        bitmap.recycle();
+    }
+
+    private void deleteCursorTexture() {
+        if (mCursorTexture == 0)
+            return;
+        /* the state must not remember a deleted id */
+        GLState.bindTex2D(GLState.DISABLED);
+        GLUtils.glDeleteTextures(1, new int[]{mCursorTexture});
+        mCursorTexture = 0;
+        mUploadedCursor = null;
     }
 
     private static void upload(TerrainGrid grid) {

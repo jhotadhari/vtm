@@ -12,6 +12,7 @@
  */
 package org.oscim.layers.tile.terrain;
 
+import org.oscim.backend.canvas.Bitmap;
 import org.oscim.layers.tile.MapTile;
 import org.oscim.layers.tile.TileLayer;
 import org.oscim.layers.tile.TileLoader;
@@ -49,6 +50,18 @@ public class TerrainLayer extends TileLayer {
      */
     public void setExaggeration(float exaggeration) {
         ((TerrainRenderer) mRenderer).setExaggeration(exaggeration);
+        mMap.updateMap(true);
+    }
+
+    /**
+     * Shows a picture at the center of the map that lies on the ground and follows its shape. Seen from
+     * above it has its own size in pixels and is upright on the screen, whatever the zoom and bearing.
+     * It is drawn over all layers, and faint where the ground is hidden behind other ground.
+     *
+     * @param cursor null for none, must not be changed or recycled afterwards
+     */
+    public void setCursor(Bitmap cursor) {
+        ((TerrainRenderer) mRenderer).setCursor(cursor);
         mMap.updateMap(true);
     }
 
