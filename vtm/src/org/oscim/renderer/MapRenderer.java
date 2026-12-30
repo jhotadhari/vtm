@@ -22,6 +22,7 @@ import org.oscim.backend.GL;
 import org.oscim.backend.GLAdapter;
 import org.oscim.backend.canvas.Color;
 import org.oscim.layers.tile.terrain.TerrainRenderer;
+import org.oscim.core.MapPosition;
 import org.oscim.map.Map;
 import org.oscim.renderer.bucket.RenderBuckets;
 import org.oscim.renderer.bucket.TextureItem;
@@ -157,6 +158,7 @@ public class MapRenderer {
         if (mTerrain != null && mTerrain != terrain) {
             mTerrain.dispose();
             ((LayerRenderer) mTerrain).isInitialized = false;
+            removeGround();
         }
         mTerrain = terrain;
 
@@ -170,10 +172,6 @@ public class MapRenderer {
                 terrain.render(mViewport, layers, mClearColor);
             else
                 terrain = null;
-        } else if (mViewport.getGround() != null) {
-            /* the terrain layer was removed or disabled */
-            mViewport.setGround(null);
-            mMap.viewport().setGround(null);
         }
 
         for (int i = 0, n = layers.length; i < n; i++) {
@@ -201,6 +199,26 @@ public class MapRenderer {
             BufferObject.checkBufferUsage(true);
             // FIXME also throw out some textures etc
         }
+    }
+
+    /**
+     * The terrain layer was removed, disabled or replaced.
+     */
+    private void removeGround() {
+        mViewport.setGround(null);
+        mMap.viewport().setGround(null);
+        mMap.post(new Runnable() {
+            @Override
+            public void run() {
+                /* the globe may be smaller than the flat map */
+                MapPosition pos = mMap.getMapPosition();
+                if (mMap.viewport().limitPosition(pos))
+                    mMap.setMapPosition(pos);
+                /* labels are hidden or placed for the ground */
+                mMap.events.fire(Map.POSITION_EVENT, pos);
+                mMap.updateMap(true);
+            }
+        });
     }
 
     private void update(LayerRenderer renderer) {

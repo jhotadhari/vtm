@@ -222,7 +222,18 @@ public class ItemizedLayer extends MarkerLayer implements GestureListener {
             if (it == null)
                 it = mMarkerRenderer.mDefaultMarker;
 
-            if (it.isInside(dx, dy)) {
+            double d = dx * dx + dy * dy;
+            boolean isInside = it.isInside(dx, dy);
+            if (!isInside && (inside >= 0 || d > dist))
+                continue;
+
+            /* behind a mountain or the horizon */
+            if (mapPosition.getGround() != null && mapPosition.isHidden(
+                    MercatorProjection.longitudeToX(item.getPoint().getLongitude()),
+                    MercatorProjection.latitudeToY(item.getPoint().getLatitude())))
+                continue;
+
+            if (isInside) {
                 if (mTmpPoint.y > insideY) {
                     insideY = mTmpPoint.y;
                     inside = i;
@@ -231,7 +242,6 @@ public class ItemizedLayer extends MarkerLayer implements GestureListener {
             if (inside >= 0)
                 continue;
 
-            double d = dx * dx + dy * dy;
             if (d > dist)
                 continue;
 

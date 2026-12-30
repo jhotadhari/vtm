@@ -130,9 +130,8 @@ public class MarkerRenderer extends BucketRenderer {
             }
 
             it.elevation = ground == null ? Float.NaN : ground.getElevation(it.px, it.py);
-            boolean hidden = ground != null && (Float.isNaN(it.elevation) || v.isHidden(it.px, it.py));
-
-            if (hidden || !GeometryUtils.pointInPoly(it.x, it.y, mBox, 8, 0)) {
+            if (!GeometryUtils.pointInPoly(it.x, it.y, mBox, 8, 0)
+                    || ground != null && (Float.isNaN(it.elevation) || v.isHidden(it.px, it.py))) {
                 if (it.visible) {
                     it.changes = true;
                     //changesInvisible++;

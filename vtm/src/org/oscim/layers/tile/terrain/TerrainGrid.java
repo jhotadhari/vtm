@@ -51,17 +51,53 @@ public class TerrainGrid extends MapTile.TileData {
             return;
         }
         double cells = (double) (1L << zoomLevel) * CELLS;
+        boolean complete = true;
         for (int row = 0, i = 0; row < POINTS; row++) {
             double lat = MercatorProjection.toLatitude(((long) tileY * CELLS + row) / cells);
             for (int col = 0; col < POINTS; col++, i++) {
                 double lon = MercatorProjection.toLongitude(((long) tileX * CELLS + col) / cells);
-                double h = source.getElevation(lat, lon);
-                float height = Double.isNaN(h) ? 0 : (float) h;
-                heights[i] = height;
-                min = Math.min(min, height);
-                max = Math.max(max, height);
+                heights[i] = (float) source.getElevation(lat, lon);
+                complete &= !Float.isNaN(heights[i]);
             }
         }
+        if (!complete)
+            fillVoids(heights);
+        for (float height : heights) {
+            min = Math.min(min, height);
+            max = Math.max(max, height);
+        }
+    }
+
+    /**
+     * Points without data get the height of the closest one in their row, or else of the closest row.
+     * At height 0 they would be holes in the mountains.
+     */
+    static void fillVoids(float[] heights) {
+        for (int row = 0; row < POINTS; row++)
+            fillVoids(heights, row * POINTS, 1);
+        for (int col = 0; col < POINTS; col++)
+            fillVoids(heights, col, POINTS);
+        /* no data at all */
+        for (int i = 0; i < heights.length; i++)
+            if (Float.isNaN(heights[i]))
+                heights[i] = 0;
+    }
+
+    private static void fillVoids(float[] heights, int start, int step) {
+        int last = -1;
+        for (int i = 0; i < POINTS; i++) {
+            float height = heights[start + i * step];
+            if (Float.isNaN(height))
+                continue;
+            for (int j = last + 1; j < i; j++) {
+                boolean isCloserToLast = last >= 0 && j - last <= i - j;
+                heights[start + j * step] = isCloserToLast ? heights[start + last * step] : height;
+            }
+            last = i;
+        }
+        if (last >= 0)
+            for (int j = last + 1; j < POINTS; j++)
+                heights[start + j * step] = heights[start + last * step];
     }
 
     /**

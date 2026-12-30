@@ -189,6 +189,10 @@ public class Animator {
 
         pos.scale = mMap.viewport().limitScale(pos.scale);
 
+        /* keep the tilt that was set, not the one that the ground allows here */
+        if (pos.tilt == mStartPos.tilt && mMap.viewport().isTiltReduced())
+            state &= ~ANIM_TILT;
+
         mDeltaPos.set(pos.x - mStartPos.x,
                 pos.y - mStartPos.y,
                 pos.scale - mStartPos.scale,
@@ -264,6 +268,14 @@ public class Animator {
         mAnimEnd = System.currentTimeMillis() + (long) duration;
         mEasingType = easingType;
         mMap.render();
+    }
+
+    /**
+     * Called when the tilt was changed because of the ground, which doesn't cancel the animation.
+     */
+    void correctTilt(float from, float to) {
+        if (mCurPos.tilt == from)
+            mCurPos.tilt = to;
     }
 
     /**

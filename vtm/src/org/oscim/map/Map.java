@@ -440,6 +440,16 @@ public abstract class Map implements TaskQueue {
     }
 
     /**
+     * An animation goes on when the ground limits the tilt.
+     */
+    private boolean avoidGround() {
+        float tilt = mViewport.mPos.tilt;
+        boolean returning = mViewport.avoidGround();
+        mAnimator.correctTilt(tilt, mViewport.mPos.tilt);
+        return returning;
+    }
+
+    /**
      * This function is run on main-thread before rendering a frame.
      * <p>
      * For internal use only. Do not call!
@@ -451,7 +461,7 @@ public abstract class Map implements TaskQueue {
 
         mAnimator.updateAnimation();
 
-        boolean returning = mViewport.avoidGround();
+        boolean returning = avoidGround();
 
         boolean changed = mViewport.getMapPosition(pos);
         boolean sizeChanged = mViewport.sizeChanged();
@@ -467,7 +477,7 @@ public abstract class Map implements TaskQueue {
 
         mAnimator.updateAnimation();
 
-        returning |= mViewport.avoidGround();
+        returning |= avoidGround();
         mViewport.syncViewport();
 
         if (returning)

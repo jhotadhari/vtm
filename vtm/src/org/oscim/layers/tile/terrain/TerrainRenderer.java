@@ -379,56 +379,59 @@ public class TerrainRenderer extends TileRenderer {
         boolean bound = false;
         int rescaled = 0;
 
-        for (int i = 0; i < mDrawTiles.cnt; i++) {
-            MapTile tile = mDrawTiles.tiles[i];
-            if (getGrid(tile) == null)
-                continue;
+        try {
+            for (int i = 0; i < mDrawTiles.cnt; i++) {
+                MapTile tile = mDrawTiles.tiles[i];
+                if (getGrid(tile) == null)
+                    continue;
 
-            Texture t = mTextures.get(key(tile));
-            boolean create = t == null;
-            if (create) {
-                t = new Texture();
-                t.id = mFree.isEmpty() ? createTexture() : mFree.pop();
-                mTextures.put(key(tile), t);
-            }
-            t.frame = mFrame;
+                Texture t = mTextures.get(key(tile));
+                boolean create = t == null;
+                if (create) {
+                    t = new Texture();
+                    t.id = mFree.isEmpty() ? createTexture() : mFree.pop();
+                    mTextures.put(key(tile), t);
+                }
+                t.frame = mFrame;
 
-            long stamp = 1;
-            for (LayerRenderer layer : layers)
-                if (layer != null && layer.isDraped() && layer.isReady()) {
-                    int content = layer.getContentStamp(tile);
-                    if (content != 0)
-                        stamp = 31 * stamp + 31L * System.identityHashCode(layer) + content;
+                long stamp = 1;
+                for (LayerRenderer layer : layers)
+                    if (layer != null && layer.isDraped() && layer.isReady()) {
+                        int content = layer.getContentStamp(tile);
+                        if (content != 0)
+                            stamp = 31 * stamp + 31L * System.identityHashCode(layer) + content;
+                    }
+
+                if (!create && t.complete && t.stamp == stamp) {
+                    /* while a globe is turned, it varies a little */
+                    if (Math.abs(t.scale / mDetail.scale - 1) < 1e-3)
+                        continue;
+                    if (v.changed() || rescaled >= MAX_RESCALE) {
+                        animating = true;
+                        continue;
+                    }
+                    rescaled++;
                 }
 
-            if (!create && t.complete && t.stamp == stamp) {
-                /* while a globe is turned, it varies a little */
-                if (Math.abs(t.scale / mDetail.scale - 1) < 1e-3)
-                    continue;
-                if (v.changed() || rescaled >= MAX_RESCALE) {
-                    animating = true;
-                    continue;
+                if (!bound) {
+                    bound = true;
+                    GLState.bindFramebuffer(mFbo);
+                    GLState.viewport(TEXTURE_SIZE, TEXTURE_SIZE);
                 }
-                rescaled++;
+                MapRenderer.resetAnimate();
+                drawTexture(t, tile, mDetail, layers, background);
+                /* while layers fade in, the content changes without a new stamp */
+                t.complete = !MapRenderer.isAnimating();
+                animating |= !t.complete;
+                t.stamp = stamp;
+                t.scale = mDetail.scale;
             }
-
-            if (!bound) {
-                bound = true;
-                GLState.bindFramebuffer(mFbo);
-                GLState.viewport(TEXTURE_SIZE, TEXTURE_SIZE);
+        } finally {
+            /* also when a layer fails: otherwise the next frames would go into the texture */
+            if (bound) {
+                GLState.bindFramebuffer(framebuffer);
+                GLState.viewport(width, height);
             }
-            MapRenderer.resetAnimate();
-            drawTexture(t, tile, mDetail, layers, background);
-            /* while layers fade in, the content changes without a new stamp */
-            t.complete = !MapRenderer.isAnimating();
-            animating |= !t.complete;
-            t.stamp = stamp;
-            t.scale = mDetail.scale;
-        }
-
-        if (bound) {
-            GLState.bindFramebuffer(framebuffer);
-            GLState.viewport(width, height);
         }
         MapRenderer.resetAnimate();
         if (animating)

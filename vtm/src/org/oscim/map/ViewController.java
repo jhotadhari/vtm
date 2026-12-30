@@ -302,9 +302,12 @@ public class ViewController extends Viewport {
     public void setMapPosition(MapPosition mapPosition) {
         ThreadUtils.assertMainThread();
 
+        /* a position from getMapPosition() has the tilt that the ground allows */
+        boolean keepTilt = isTiltReduced() && mapPosition.tilt == mPos.tilt;
         mPos.copy(mapPosition);
         limitPosition(mPos);
-        mWishedTilt = mPos.tilt;
+        if (!keepTilt)
+            mWishedTilt = mPos.tilt;
 
         //    mPos.scale = clamp(mapPosition.scale, mMinScale, mMaxScale);
         //    mPos.x = mapPosition.x;
@@ -316,6 +319,13 @@ public class ViewController extends Viewport {
     }
 
     /**
+     * @return whether the map is tilted less than what was set, because of the ground
+     */
+    boolean isTiltReduced() {
+        return mPos.tilt != mWishedTilt;
+    }
+
+    /**
      * Tilt less where the viewer would be below the ground, and return to the tilt that was set
      * where there is enough space.
      *
@@ -323,7 +333,7 @@ public class ViewController extends Viewport {
      */
     synchronized boolean avoidGround() {
         long now = System.currentTimeMillis();
-        float step = Math.min(now - mTiltTime, 50) * TILT_SPEED / 1000;
+        float step = Math.max(0, Math.min(now - mTiltTime, 50)) * TILT_SPEED / 1000;
         mTiltTime = now;
 
         float last = mPos.tilt;
@@ -350,7 +360,8 @@ public class ViewController extends Viewport {
         if (returning)
             tilt = isClearAt(last + step) ? last + step : isClearAt(last) ? last : tilt;
         isClearAt(tilt);
-        return returning;
+        /* higher ground can be in between, then it stays until the map moves */
+        return returning && (step == 0 || tilt != last);
     }
 
     /**
