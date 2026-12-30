@@ -25,6 +25,7 @@ import org.oscim.renderer.MapRenderer;
 import org.oscim.renderer.bucket.RenderBuckets;
 import org.oscim.utils.ScanBox;
 
+import static org.oscim.layers.tile.MapTile.PROXY_GRAMPA;
 import static org.oscim.layers.tile.MapTile.PROXY_PARENT;
 import static org.oscim.layers.tile.MapTile.State.NEW_DATA;
 import static org.oscim.layers.tile.MapTile.State.READY;
@@ -170,6 +171,10 @@ public abstract class TileRenderer extends LayerRenderer {
                 /* don't load child proxies */
                 continue;
             }
+
+            proxy = tile.getProxy(PROXY_GRAMPA, NEW_DATA);
+            if (proxy != null)
+                uploadCnt += uploadTileData(proxy);
 
             for (int c = 0; c < 4; c++) {
                 proxy = tile.getProxyChild(c, NEW_DATA);

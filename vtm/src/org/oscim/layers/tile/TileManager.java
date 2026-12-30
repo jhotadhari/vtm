@@ -667,6 +667,10 @@ public class TileManager {
         public void run() {
             if (result == QueryResult.SUCCESS && tile.state(LOADING)) {
                 tile.setState(NEW_DATA);
+                /* current tiles that have no data can use it as proxy */
+                mCurrentTiles.lockProxies();
+                if (tile.isLocked())
+                    mMap.render();
                 events.fire(TILE_LOADED, tile);
                 mTilesToUpload++;
                 return;

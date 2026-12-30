@@ -19,6 +19,9 @@ package org.oscim.layers.tile;
 import java.util.Arrays;
 import java.util.Comparator;
 
+import static org.oscim.layers.tile.MapTile.State.NEW_DATA;
+import static org.oscim.layers.tile.MapTile.State.READY;
+
 /**
  * TileSet for use with TileManager.getActiveTiles(TileSet) to get the current
  * tiles. Tiles will locked and not be modifed until getActiveTiles passes them
@@ -57,6 +60,18 @@ public final class TileSet {
         synchronized (TileSet.class) {
             for (int i = 0; i < cnt; i++)
                 tiles[i].lock();
+        }
+    }
+
+    /**
+     * Lock proxies that were loaded after the tiles have been locked, for
+     * tiles that have no data yet.
+     */
+    void lockProxies() {
+        synchronized (TileSet.class) {
+            for (int i = 0; i < cnt; i++)
+                if (!tiles[i].state(NEW_DATA | READY))
+                    tiles[i].lockProxies();
         }
     }
 

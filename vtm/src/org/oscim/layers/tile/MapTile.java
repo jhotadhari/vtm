@@ -197,9 +197,22 @@ public class MapTile extends Tile {
         if (locked++ > 0)
             return;
 
+        lockProxies();
+    }
+
+    /**
+     * Lock all tiles that could serve as proxy and are not locked for this
+     * tile yet, e.g. as they were loaded later. Only for locked tiles.
+     */
+    void lockProxies() {
+        if (locked == 0)
+            return;
+
         MapTile p;
-        /* lock all tiles that could serve as proxy */
         for (int i = 0; i < 4; i++) {
+            if (hasProxy(1 << i))
+                continue;
+
             p = node.child(i);
             if (p == null)
                 continue;
@@ -214,7 +227,7 @@ public class MapTile extends Tile {
             return;
 
         p = node.parent();
-        if (p != null && p.state(READY | NEW_DATA)) {
+        if (p != null && !hasProxy(PROXY_PARENT) && p.state(READY | NEW_DATA)) {
             proxy |= PROXY_PARENT;
             p.refs++;
         }
@@ -223,7 +236,7 @@ public class MapTile extends Tile {
             return;
 
         p = node.parent.parent();
-        if (p != null && p.state(READY | NEW_DATA)) {
+        if (p != null && !hasProxy(PROXY_GRAMPA) && p.state(READY | NEW_DATA)) {
             proxy |= PROXY_GRAMPA;
             p.refs++;
         }
