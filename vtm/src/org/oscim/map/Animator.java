@@ -351,8 +351,10 @@ public class Animator {
     Task updateTask = new Task() {
         @Override
         public int go(boolean canceled) {
-            if (!canceled)
-                updateAnimation();
+            /* The time of the animation goes on with each frame. Without a new one, it would never end
+             * while the map is paused. */
+            if (!canceled && isActive())
+                mMap.render();
             return Task.DONE;
         }
     };
