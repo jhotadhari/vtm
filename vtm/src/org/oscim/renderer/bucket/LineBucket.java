@@ -375,6 +375,9 @@ public class LineBucket extends RenderBucket {
                 numVertices -= 2;
                 continue;
             }
+            /* step aside at a turn back: a point closer than that would be
+             * almost straight behind the corner, with a very long miter */
+            float aside = (float) Math.min(mMinBevel, a / 2);
             vNextX /= a;
             vNextY /= a;
 
@@ -405,10 +408,10 @@ public class LineBucket extends RenderBucket {
                         uy /= a;
                     }
                     //log.debug("aside " + a + " " + ux + " " + uy);
-                    px = curX - ux * mMinBevel;
-                    py = curY - uy * mMinBevel;
-                    curX = curX + ux * mMinBevel;
-                    curY = curY + uy * mMinBevel;
+                    px = curX - ux * aside;
+                    py = curY - uy * aside;
+                    curX = curX + ux * aside;
+                    curY = curY + uy * aside;
                 } else {
                     //log.debug("back");
                     /* go back by min dist */
