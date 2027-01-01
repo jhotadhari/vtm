@@ -39,10 +39,10 @@ public class LineBucketTest {
     }
 
     @Test
-    public void noSpikeWhenLineTurnsBackForAShortSegment() {
+    public void noSpikeWhereLineTurnsBack() {
         for (float length : new float[]{2, 0.4f, 0.125f, 0.01f}) {
             double max = longestExtrusion(0, 0, 10, 0, 10 - length, 0);
-            assertTrue("segment of " + length + ": " + max, max < 2.5);
+            assertTrue("segment of " + length + ": " + max, max < 1.5);
         }
     }
 }
