@@ -164,7 +164,7 @@ public class TextBucketPackingTest {
 
     static int maxV(short[] vertices) {
         int max = 0;
-        for (int i = 5; i < vertices.length; i += 6)
+        for (int i = 5; i < vertices.length; i += TextureBucket.SHORTS_PER_VERTICE)
             max = Math.max(max, vertices[i] & 0xffff);
         return max;
     }
