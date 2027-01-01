@@ -1,7 +1,7 @@
 apply plugin: 'application'
 
 dependencies {
-    implementation project(':vtm-desktop-lwjgl3')
+    implementation project(':vtm-desktop-lwjgl')
     file("${rootDir}/vtm-desktop/natives").eachDir() { dir ->
         implementation files(dir.path)
     }
@@ -16,7 +16,6 @@ dependencies {
     implementation project(':vtm-mvt')
     implementation "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-desktop"
     implementation "com.github.mapsforge.mapsforge:mapsforge-map-awt:$mapsforgeVersion"
-    implementation 'org.xerial:sqlite-jdbc:3.53.4.0'
 }
 
 sourceSets {
@@ -25,8 +24,6 @@ sourceSets {
 }
 
 application {
-    mainClass = project.findProperty("mainClass") ?: 'org.oscim.test.MapsforgeTest'
-
     run {
         if (project.hasProperty("args")) {
             args project.getProperty("args").split(",")
