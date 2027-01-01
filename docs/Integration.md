@@ -112,8 +112,8 @@ Tile, vector and path layers lie on the ground, also on the globe. Not drawn yet
   symbols, e.g. the lines of `TileGridLayer`.
 
 The terrain keeps one texture per tile in graphics memory (`TerrainRenderer.TEXTURE_SIZE`, default 512, about 1.4 MB
-each). Measured on one phone, terrain and globe took about 40 to 90 MB more graphics memory than the flat map in the
-same movements. A tilted map takes the most, also without terrain.
+each). Measured on one phone, terrain took about 40 to 90 MB more graphics memory than the flat map in mixed
+movements, and about 200 MB more when the map was tilted all the time. Tilting takes more memory without terrain too.
 
 Free the textures while the map isn't visible, on the GL thread. They are drawn again when needed. On Android:
 
