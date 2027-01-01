@@ -91,7 +91,7 @@ ElevationSource source = new ElevationSource() {
         return ElevationAPI.isValid(meters) ? meters : Double.NaN;
     }
 };
-TerrainLayer terrainLayer = new TerrainLayer(mMap, source);
+final TerrainLayer terrainLayer = new TerrainLayer(mMap, source);
 mMap.layers().add(terrainLayer);
 ```
 
@@ -118,11 +118,10 @@ same movements. A tilted map takes the most, also without terrain.
 Free the textures while the map isn't visible, on the GL thread. They are drawn again when needed. On Android:
 
 ```java
-final TerrainRenderer renderer = (TerrainRenderer) terrainLayer.tileRenderer();
 mapView.queueEvent(new Runnable() {
     @Override
     public void run() {
-        renderer.releaseTextures();
+        terrainLayer.releaseTextures();
     }
 });
 ```

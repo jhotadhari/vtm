@@ -30,7 +30,6 @@ import org.oscim.core.Tile;
 import org.oscim.layers.tile.bitmap.BitmapTileLayer;
 import org.oscim.layers.tile.terrain.ElevationSource;
 import org.oscim.layers.tile.terrain.TerrainLayer;
-import org.oscim.layers.tile.terrain.TerrainRenderer;
 import org.oscim.layers.tile.vector.OsmTileLayer;
 import org.oscim.layers.tile.vector.VectorTileLayer;
 import org.oscim.layers.tile.vector.labeling.LabelLayer;
@@ -195,11 +194,11 @@ public class TerrainActivity extends MapActivity {
     protected void onPause() {
         if (mTerrain != null) {
             /* the textures take much graphics memory, they are drawn again when needed */
-            final TerrainRenderer renderer = (TerrainRenderer) mTerrain.tileRenderer();
+            final TerrainLayer terrain = mTerrain;
             mMapView.queueEvent(new Runnable() {
                 @Override
                 public void run() {
-                    renderer.releaseTextures();
+                    terrain.releaseTextures();
                 }
             });
         }

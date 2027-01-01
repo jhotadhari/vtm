@@ -65,6 +65,14 @@ public class TerrainLayer extends TileLayer {
         mMap.updateMap(true);
     }
 
+    /**
+     * Free the textures of the terrain. They are drawn again with the next frame, so this is for a map
+     * that is not visible. To be called on the GL thread.
+     */
+    public void releaseTextures() {
+        ((TerrainRenderer) mRenderer).releaseTextures();
+    }
+
     @Override
     protected TileLoader createLoader() {
         return new TileLoader(mTileManager) {
