@@ -2,6 +2,8 @@
 
 ## Next version
 
+- 3D terrain and globe
+  - `TerrainLayer`
 - Opt-in retention limit and trim for NativeBufferPool [#1324](https://github.com/mapsforge/vtm/pull/1324)
 - Layer and map prune/clear of the in-memory tile cache [#1326](https://github.com/mapsforge/vtm/pull/1326)
 - Fix hillshading caching corrupt tiles [#1317](https://github.com/mapsforge/vtm/pull/1317)

@@ -75,6 +75,60 @@ implementation 'org.mapsforge:mapsforge-map:master-SNAPSHOT@jar'
 implementation 'org.mapsforge:mapsforge-map-android:master-SNAPSHOT@jar'
 ```
 
+### 3D terrain and globe
+
+`TerrainLayer` is part of `vtm`. The elevation comes from an `ElevationSource`, which you implement with any data you
+have. With the elevation API of mapsforge, add the mapsforge dependencies of [Hillshading](#hillshading)
+(`vtm-hillshading` is only needed to show hill shading too).
+
+```java
+DemFolder demFolder = new DemFolderFS(new File(path)); // folder with HGT files
+final ElevationAPI elevation = new ElevationAPI(demFolder);
+ElevationSource source = new ElevationSource() {
+    @Override
+    public double getElevation(double latitude, double longitude) {
+        double meters = elevation.getElevation(latitude, longitude);
+        return ElevationAPI.isValid(meters) ? meters : Double.NaN;
+    }
+};
+TerrainLayer terrainLayer = new TerrainLayer(mMap, source);
+mMap.layers().add(terrainLayer);
+```
+
+For a globe when zoomed out, use `new TerrainLayer(mMap, source, true)`, with a `null` source for a globe without
+mountains. The globe shows what your layers have at low zoom levels, so add a map of the whole world, such as online
+raster tiles.
+
+Mountains can be drawn higher than they are:
+
+```java
+terrainLayer.setExaggeration(1.5f);
+```
+
+Tile, vector and path layers lie on the ground, also on the globe. Not drawn yet:
+
+- Buildings and other extrusions, as soon as there is a `TerrainLayer`, also on a globe without mountains.
+- On the globe, anything else of a custom `BucketRenderer` that is not draped (`LayerRenderer.isDraped`) except its
+  symbols, e.g. the lines of `TileGridLayer`.
+
+The terrain keeps one texture per tile in graphics memory (`TerrainRenderer.TEXTURE_SIZE`, default 512, about 1.4 MB
+each). Measured on one phone, terrain and globe took about 40 to 90 MB more graphics memory than the flat map in the
+same movements. A tilted map takes the most, also without terrain.
+
+Free the textures while the map isn't visible, on the GL thread. They are drawn again when needed. On Android:
+
+```java
+final TerrainRenderer renderer = (TerrainRenderer) terrainLayer.tileRenderer();
+mapView.queueEvent(new Runnable() {
+    @Override
+    public void run() {
+        renderer.releaseTextures();
+    }
+});
+```
+
+See `TerrainActivity` in `vtm-android-example`.
+
 ### Overlays
 
 ```groovy
