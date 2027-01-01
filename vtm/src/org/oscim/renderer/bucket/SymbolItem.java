@@ -2,6 +2,7 @@
  * Copyright 2012 Hannes Janetzek
  * Copyright 2017 Longri
  * Copyright 2017 devemux86
+ * Copyright 2026 Samuele Cornia
  *
  * This file is part of the OpenScienceMap project (http://www.opensciencemap.org).
  *
@@ -41,6 +42,8 @@ public class SymbolItem extends Inlist<SymbolItem> {
             it.offset = null;
             it.rotation = 0;
             it.elevation = Float.NaN;
+            it.priority = 0;
+            it.order = 0;
             return true;
         }
     };
@@ -53,6 +56,9 @@ public class SymbolItem extends Inlist<SymbolItem> {
     public Bitmap bitmap;
     public PointF offset;
     public float rotation;
+    /* drawing order, see SymbolBucket.addSymbol */
+    public int priority;
+    public int order;
 
     /**
      * Elevation of the ground below in meters, NaN on a flat map.

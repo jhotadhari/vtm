@@ -9,6 +9,7 @@
  * Copyright 2018 Izumi Kawashima
  * Copyright 2019 Murray Hughes
  * Copyright 2021 eddiemuc
+ * Copyright 2026 Samuele Cornia
  *
  * This file is part of the OpenScienceMap project (http://www.opensciencemap.org).
  *
@@ -159,6 +160,7 @@ public class XmlThemeBuilder {
     private final ExtrusionBuilder<?> mExtrusionBuilder = ExtrusionStyle.builder();
     private final LineBuilder<?> mLineBuilder = LineStyle.builder();
     private final SymbolBuilder<?> mSymbolBuilder = SymbolStyle.builder();
+    private int mSymbolOrder;
     private final TextBuilder<?> mTextBuilder = TextStyle.builder();
 
     private RuleBuilder mCurrentRule;
@@ -538,6 +540,7 @@ public class XmlThemeBuilder {
     private LineStyle createLine(LineStyle line, String elementName, int level, boolean isOutline, boolean hasSymbol) {
         LineBuilder<?> b = mLineBuilder.set(line);
         b.isOutline(isOutline);
+        b.symbol(hasSymbol);
         b.level(level);
         b.themeCallback(mThemeCallback);
         String src = null;
@@ -636,7 +639,7 @@ public class XmlThemeBuilder {
                 ; // no-op
 
             else if ("dy".equals(name))
-                ; // no-op
+                b.dy = Float.parseFloat(value) * mScale * mStrokeScale * CanvasAdapter.lineScale;
 
             else if ("position".equals(name))
                 ; // no-op
@@ -669,12 +672,6 @@ public class XmlThemeBuilder {
                 b.stippleColor = Color.TRANSPARENT;
                 b.dashArray = null;
             } else {
-                // Min dash is 1
-                float factor = 1;
-                for (float f : b.dashArray) {
-                    if (0 < f && f < 1)
-                        factor = Math.max(factor, 1 / f);
-                }
                 // Odd number of entries is duplicated
                 if (b.dashArray.length % 2 != 0) {
                     float[] newDashArray = new float[b.dashArray.length * 2];
@@ -682,27 +679,42 @@ public class XmlThemeBuilder {
                     System.arraycopy(b.dashArray, 0, newDashArray, b.dashArray.length, b.dashArray.length);
                     b.dashArray = newDashArray;
                 }
-                int width = 0;
-                int height = b.strokeWidth < 1 ? 1 : (int) b.strokeWidth;
-                for (float f : b.dashArray) {
-                    f *= factor;
-                    width += f;
+                if (b.cap == Cap.BUTT)
+                    b.dashArray = minDash(b.dashArray);
+                float period = 0;
+                for (float f : b.dashArray)
+                    period += f;
+                if (b.cap == Cap.BUTT) {
+                    // Min gap is 1 in the texture: enlarges the texture, not the period
+                    float factor = 1;
+                    for (float f : b.dashArray) {
+                        if (0 < f && f < 1)
+                            factor = Math.max(factor, 1 / f);
+                    }
+                    int width = 0;
+                    int height = b.strokeWidth < 1 ? 1 : (int) b.strokeWidth;
+                    for (float f : b.dashArray) {
+                        f *= factor;
+                        width += f;
+                    }
+                    Bitmap bitmap = CanvasAdapter.newBitmap(width, height, 0);
+                    Canvas canvas = CanvasAdapter.newCanvas();
+                    canvas.setBitmap(bitmap);
+                    int x = 0;
+                    boolean transparent = false;
+                    for (float f : b.dashArray) {
+                        f *= factor;
+                        canvas.fillRectangle(x, 0, f, height, transparent ? Color.TRANSPARENT : Color.WHITE);
+                        x += f;
+                        transparent = !transparent;
+                    }
+                    b.texture = new TextureItem(Utils.potBitmap(bitmap));
+                    b.texture.mipmap = true;
+                } else {
+                    b.texture = dashDistanceTexture(b.dashArray, period);
                 }
-                Bitmap bitmap = CanvasAdapter.newBitmap(width, height, 0);
-                Canvas canvas = CanvasAdapter.newCanvas();
-                canvas.setBitmap(bitmap);
-                int x = 0;
-                boolean transparent = false;
-                for (float f : b.dashArray) {
-                    f *= factor;
-                    canvas.fillRectangle(x, 0, f, height, transparent ? Color.TRANSPARENT : Color.WHITE);
-                    x += f;
-                    transparent = !transparent;
-                }
-                b.texture = new TextureItem(Utils.potBitmap(bitmap));
-                b.texture.mipmap = true;
                 b.randomOffset = false;
-                b.stipple = width;
+                b.stipple = Math.max(1, Math.round(period));
                 b.stippleWidth = 1;
                 b.stippleColor = b.fillColor;
             }
@@ -1124,9 +1136,11 @@ public class XmlThemeBuilder {
             } else if ("area-size".equals(name))
                 b.areaSize = Float.parseFloat(value);
 
-            else if ("dy".equals(name))
+            else if ("dy".equals(name)) {
                 // NB: minus..
                 b.dy = -Float.parseFloat(value) * mScale * CanvasAdapter.symbolScale;
+                b.lineDy = Float.parseFloat(value) * mScale * mStrokeScale * CanvasAdapter.lineScale;
+            }
 
             else if ("symbol".equals(name))
                 symbol = value;
@@ -1277,6 +1291,12 @@ public class XmlThemeBuilder {
         else
             b = mSymbolBuilder.from(style);
         b.themeCallback(mThemeCallback);
+        b.order = ++mSymbolOrder;
+
+        if (mTheme.isMapsforgeTheme()) {
+            // Reset default priority
+            b.priority = DEFAULT_PRIORITY;
+        }
 
         for (int i = 0, n = mPullParser.getAttributeCount(); i < n; ++i) {
             String name = mPullParser.getAttributeName(i);
@@ -1324,16 +1344,67 @@ public class XmlThemeBuilder {
             else if ("display".equals(name))
                 ; // no-op
 
-            else if ("priority".equals(name))
-                ; // no-op
+            else if ("priority".equals(name)) {
+                b.priority = Integer.parseInt(value);
 
-            else
+                if (mTheme.isMapsforgeTheme()) {
+                    // Mapsforge: higher priorities are more important (0 = default priority)
+                    // VTM: lower priorities are more important (0 = highest priority)
+                    b.priority = FastMath.clamp(DEFAULT_PRIORITY - b.priority, 0, Integer.MAX_VALUE);
+                }
+
+            } else
                 logUnknownAttribute(elementName, name, value, i);
         }
 
         validateExists("src", b.src, elementName);
 
         return b;
+    }
+
+    /**
+     * Dashes under 1 px are drawn 1 px long. The rest is taken from the gap that follows, so
+     * that the period stays as written, unless the gap would become shorter than 1 px.
+     */
+    static float[] minDash(float[] dashArray) {
+        float[] dashes = dashArray.clone();
+        for (int i = 0; i < dashes.length; i += 2) {
+            float dash = dashes[i], gap = dashes[i + 1];
+            if (0 < dash && dash < 1) {
+                dashes[i] = 1;
+                dashes[i + 1] = Math.max(Math.min(gap, 1), gap - (1 - dash));
+            }
+        }
+        return dashes;
+    }
+
+    /**
+     * Texture for dashes with round or square caps: for each point of the period the distance
+     * to the nearest dash, in half periods (alpha 0..255). It starts in the middle of the first
+     * gap, so that a dash at the start of a way is whole.
+     */
+    private static TextureItem dashDistanceTexture(float[] dashArray, float period) {
+        int width = 128;
+        Bitmap bitmap = CanvasAdapter.newBitmap(width, 1, 0);
+        Canvas canvas = CanvasAdapter.newCanvas();
+        canvas.setBitmap(bitmap);
+        float start = dashArray[0] + dashArray[1] / 2;
+        for (int x = 0; x < width; x++) {
+            float pos = (start + (x + 0.5f) * period / width) % period;
+            float dist = period;
+            float a = 0;
+            for (int i = 0; i < dashArray.length; i += 2) {
+                float e = a + dashArray[i];
+                // this dash and its copies one period before and after
+                dist = Math.min(dist, Math.max(0, Math.max(a - pos, pos - e)));
+                dist = Math.min(dist, Math.max(0, a + period - pos));
+                dist = Math.min(dist, Math.max(0, pos - (e - period)));
+                a = e + dashArray[i + 1];
+            }
+            int alpha = Math.min(255, Math.round(dist / (period / 2) * 255));
+            canvas.fillRectangle(x, 0, 1, 1, Color.get(alpha, 255, 255, 255));
+        }
+        return new TextureItem(bitmap, true);
     }
 
     private SymbolStyle buildSymbol(SymbolBuilder<?> b) {
